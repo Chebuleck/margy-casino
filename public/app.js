@@ -70,7 +70,7 @@ function toast(text) {
   box.textContent = text;
   box.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => box.classList.remove("show"), 2600);
+  toast.timer = setTimeout(() => box.classList.remove("show"), 4000);
 }
 
 function showLogin() {
@@ -172,7 +172,12 @@ function renderLeaderboard() {
 function setTab(tab) {
   S.tab = tab;
   const active = tab === "fair" ? "profile" : tab;
-  $$(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.tab === active));
+  $$(".navbtn").forEach((b) => {
+    const on = b.dataset.tab === active;
+    b.classList.toggle("active", on);
+    if (on) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   $$(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
   document.documentElement.scrollTop = 0;
   document.body.scrollTop = 0;
@@ -1677,6 +1682,9 @@ $("#mock-login").addEventListener("click", async () => {
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#sheet").hidden) closeSheet();
+});
 $("#open-fair").addEventListener("click", () => setTab("fair"));
 $("#fair-back").addEventListener("click", () => setTab("profile"));
 $("#self-exclude").addEventListener("click", async () => {
