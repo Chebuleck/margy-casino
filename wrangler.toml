@@ -1,7 +1,8 @@
-name = "margy-casino"
+name = "casino"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
+preview_urls = false
 
 [assets]
 directory = "./public"
@@ -10,21 +11,20 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/auth/*"]
 
 [vars]
-APP_NAME = "Margy Casino"
+APP_NAME = "Слоты 67"
 MARGY_ID_URL = "https://id.narez.xyz"
-MARGY_SCOPES = "profile tiktok badges coins:grant coins:spend"
+MARGY_SCOPES = "profile tiktok rewards coins:grant coins:spend"
 MIN_BET = "5"
 MAX_BET = "100"
 DAILY_WAGER = "5000"
 MAX_WIN = "2000"
 MIN_DEPOSIT = "50"
 MIN_WITHDRAW = "50"
-WITHDRAW_FEE_BPS = "100"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "margy-casino"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "c11b2412-80ef-4fab-8fc9-a03f091c69df"
 
 [triggers]
 crons = ["*/2 * * * *"]

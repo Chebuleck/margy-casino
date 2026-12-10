@@ -36,5 +36,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Margy Casino dev: http://127.0.0.1:${port}`);
+  console.log(`Слоты 67 dev: http://127.0.0.1:${port}`);
 });

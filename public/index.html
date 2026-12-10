@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1510">
-<title>Margy Casino</title>
+<title>Слоты 67</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -33,7 +33,7 @@
   <div class="login-mark">
     <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M22 50a13 13 0 0 1-2-25.8A19 19 0 0 1 55 17a15 15 0 0 1 19 14.4A11 11 0 0 1 72 50H22z" fill="currentColor"/><rect x="35" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/><rect x="47" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/></svg>
   </div>
-  <h1>Margy Casino</h1>
+  <h1>Слоты 67</h1>
   <p class="login-sub">Фишки, столы и прозрачная математика. Вход через Margy ID, коины остаются в твоём кошельке.</p>
   <a class="btn btn-primary btn-lg" id="margy-login" href="/auth/start">Войти через Margy ID</a>
   <div id="mock-box" class="mock-box" hidden>
@@ -51,7 +51,7 @@
   <header class="topbar">
     <div class="brand">
       <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M22 50a13 13 0 0 1-2-25.8A19 19 0 0 1 55 17a15 15 0 0 1 19 14.4A11 11 0 0 1 72 50H22z" fill="currentColor"/><rect x="35" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/><rect x="47" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/></svg>
-      <span>Margy Casino</span>
+      <span>Слоты 67</span>
     </div>
     <div class="balances">
       <button class="balance chips" id="chips-pill" title="Фишки в казино"><span class="dot chip-dot"></span><span id="chips-value">0</span></button>
@@ -107,8 +107,47 @@
       <div id="withdraw-list" class="list"></div>
     </section>
 
+    <section class="tab" id="tab-profile" hidden>
+      <div class="profile-hero">
+        <div class="avatar avatar-lg" id="profile-avatar"></div>
+        <div class="profile-meta">
+          <div class="profile-name" id="profile-name"></div>
+          <div class="profile-handle" id="profile-handle"></div>
+          <div class="profile-badge">Margy ID</div>
+        </div>
+      </div>
+      <div class="profile-stats">
+        <div class="profile-stat"><span>Фишки в казино</span><b id="profile-chips">0</b></div>
+        <div class="profile-stat"><span>Коины в кошельке</span><b id="profile-coins">0</b></div>
+      </div>
+      <div id="profile-badges-box" hidden>
+        <h2 class="section-title">Значки Margy ID</h2>
+        <div id="profile-badges" class="profile-badges"></div>
+      </div>
+      <h2 class="section-title">Аккаунт</h2>
+      <div class="menu-list">
+        <button class="menu-item" id="open-fair">
+          <span class="menu-icon"><svg><use href="#i-shield"/></svg></span>
+          <span class="menu-main"><b>Честная игра</b><small>Seed, хеши и проверка раундов</small></span>
+          <span class="menu-arrow">›</span>
+        </button>
+      </div>
+      <h2 class="section-title">Ответственная игра</h2>
+      <div class="fair-card">
+        <p>18+. Виртуальные коины, не деньги. Играй ответственно и делай паузы.</p>
+        <button class="btn btn-outline" id="self-exclude">Самоисключение на 24 часа</button>
+        <button class="btn btn-danger" id="logout">Выйти</button>
+      </div>
+    </section>
+
     <section class="tab" id="tab-fair" hidden>
-      <h2 class="section-title">Честная игра</h2>
+      <div class="subhead">
+        <button class="iconbtn" id="fair-back" aria-label="Назад в профиль"><svg><use href="#i-back"/></svg></button>
+        <div>
+          <h2>Честная игра</h2>
+          <p>Проверяемая математика каждого раунда</p>
+        </div>
+      </div>
       <div class="fair-card">
         <p>Каждый раунд считается из серверного и клиентского зерна. Серверный seed показывается после расчёта, хеш — до него.</p>
         <label class="field">
@@ -124,18 +163,6 @@
         <button class="btn btn-outline" id="verify-last">Пересчитать последний раунд</button>
         <div id="verify-out" class="verify-out"></div>
       </div>
-      <div class="fair-card">
-        <div class="fair-title">Профиль</div>
-        <div class="profile-row">
-          <div class="avatar" id="profile-avatar"></div>
-          <div>
-            <div class="profile-name" id="profile-name"></div>
-            <div class="profile-handle" id="profile-handle"></div>
-          </div>
-        </div>
-        <button class="btn btn-outline" id="self-exclude">Самоисключение на 24 часа</button>
-        <button class="btn btn-danger" id="logout">Выйти</button>
-      </div>
     </section>
   </main>
 
@@ -143,7 +170,7 @@
     <button class="navbtn active" data-tab="games"><svg><use href="#i-slots"/></svg><span>Играть</span></button>
     <button class="navbtn" data-tab="wallet"><svg><use href="#i-wallet"/></svg><span>Кошелёк</span></button>
     <button class="navbtn" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button>
-    <button class="navbtn" data-tab="fair"><svg><use href="#i-shield"/></svg><span>Честность</span></button>
+    <button class="navbtn" data-tab="profile"><svg><use href="#i-user"/></svg><span>Профиль</span></button>
   </nav>
 </div>
 

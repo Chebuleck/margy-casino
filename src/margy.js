@@ -52,9 +52,92 @@ export async function userinfo(env, token) {
   });
 }
 
+function badgeTitle(value) {
+  return value.replace(/^badge:/, "").replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function normalizeBadge(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    const id = raw.trim();
+    return id ? { id, title: badgeTitle(id), image: "", colour: "" } : null;
+  }
+  if (typeof raw !== "object" || raw.hidden === true || raw.shown === false) return null;
+  const id = String(raw.id ?? raw.badge ?? raw.slug ?? raw.code ?? raw.name ?? "").trim();
+  const title = String(raw.title_ru ?? raw.title ?? raw.name ?? raw.label ?? id).trim();
+  const image = String(raw.image ?? raw.icon ?? raw.icon_url ?? raw.picture ?? raw.avatar ?? "").trim();
+  const colour = String(raw.colour ?? raw.color ?? "").trim();
+  if (!id && !title && !image) return null;
+  return { id: id || title, title: title || id, image, colour };
+}
+
+function collectBadges(value, out) {
+  if (!value) return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const badge = normalizeBadge(item);
+      if (badge) out.push(badge);
+    }
+    return;
+  }
+  if (typeof value !== "object") return;
+  if (value.id || value.badge || value.image || value.title || value.name) {
+    const badge = normalizeBadge(value);
+    if (badge) out.push(badge);
+    return;
+  }
+  for (const item of Object.values(value)) collectBadges(item, out);
+}
+
+function collectRewards(value, out) {
+  if (!value || typeof value !== "object") return;
+  for (const [key, items] of Object.entries(value)) {
+    if (key === "frames" || key === "fonts") continue;
+    if (Array.isArray(items)) {
+      for (const item of items) {
+        if (item && typeof item === "object" && Array.isArray(item.badges)) collectBadges(item.badges, out);
+        else collectBadges(item, out);
+      }
+    } else {
+      collectBadges(items, out);
+    }
+  }
+}
+
+function parseBadges(info, src, tiktok) {
+  const found = [];
+  collectBadges(src.badges, found);
+  collectBadges(src.all_badges, found);
+  collectBadges(src.platform_badges, found);
+  collectBadges(info.badges, found);
+  collectBadges(info.all_badges, found);
+  collectBadges(info.platform_badges, found);
+  collectBadges(tiktok.badges, found);
+  collectBadges(tiktok.all_badges, found);
+  collectRewards(src.rewards, found);
+  collectRewards(info.rewards, found);
+  const unique = new Map();
+  for (const badge of found) {
+    const key = badge.id || badge.title || badge.image;
+    if (key && !unique.has(key)) unique.set(key, badge);
+  }
+  return [...unique.values()];
+}
+
+function firstText(...values) {
+  for (const value of values) {
+    if (value === undefined || value === null) continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return "";
+}
+
 export function parseUser(info) {
   const src = info.user || info.account || info.profile || info;
   const tiktok = src.tiktok || info.tiktok || {};
+  const accounts = [src.tiktok_accounts, info.tiktok_accounts, tiktok.tiktok_accounts].find(Array.isArray) || [];
+  const account = accounts.find((item) => item && item.avatar_url) || {};
   const uid = String(
     src.uid ?? src.id ?? src.user_id ?? src.margy_uid ?? info.uid ?? info.sub ?? info.id ?? ""
   );
@@ -64,10 +147,15 @@ export function parseUser(info) {
   const nickname = String(
     src.display_name ?? src.nickname ?? src.name ?? src.first_name ?? handle ?? ""
   );
-  const avatar = String(
-    src.avatar_url ?? src.avatar ?? src.photo ?? tiktok.avatar_url ?? tiktok.avatar ?? ""
+  const avatar = firstText(
+    src.avatar_url,
+    src.avatar,
+    src.photo,
+    tiktok.avatar_url,
+    tiktok.avatar,
+    account.avatar_url
   );
-  return { uid, handle, nickname, avatar };
+  return { uid, handle, nickname, avatar, badges: parseBadges(info, src, tiktok) };
 }
 
 function asInt(value, fallback = 0) {
@@ -80,7 +168,10 @@ export async function coinBalance(env, token) {
     headers: { Authorization: `Bearer ${token}` },
   });
   const source = data.coins && typeof data.coins === "object" ? data.coins : data;
-  return asInt(source.balance ?? source.amount ?? source.coins ?? source.value, 0);
+  const direct = source.total_coins ?? source.totalCoins ?? source.balance ?? source.amount ?? source.coins ?? source.value;
+  if (direct !== undefined && direct !== null && !Array.isArray(direct)) return asInt(direct, 0);
+  const accounts = Array.isArray(source.accounts) ? source.accounts : Array.isArray(data.accounts) ? data.accounts : [];
+  return accounts.reduce((sum, item) => sum + asInt(item && (item.coins ?? item.balance ?? item.amount), 0), 0);
 }
 
 export async function spendCoins(env, token, amount, note) {
@@ -124,7 +215,7 @@ export async function appBudget(env) {
       const data = await attempt();
       const source = data.budget && typeof data.budget === "object" ? data.budget : data;
       const value =
-        source.balance ?? source.amount ?? source.budget ?? source.coins ?? source.value ?? null;
+        source.balance ?? source.amount ?? source.budget ?? source.coins ?? source.coins_budget ?? source.value ?? null;
       if (value === null) return null;
       return asInt(value, 0);
     } catch (error) {

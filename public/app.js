@@ -12,19 +12,29 @@ const GAMES = [
   { id: "roulette", name: "Roulette", sub: "Европейская, 0–36", tag: "шанс 48.6%", icon: "i-roulette" },
 ];
 
-const SYMBOLS = { cherry: "🍒", lemon: "🍋", bell: "🔔", star: "⭐", diamond: "💎", seven: "7️⃣" };
+const SYMBOLS = {
+  cherry: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><path d="M24 11c-2 8-7 10-12 14M24 11c2 8 7 10 12 14" fill="none" stroke="#5aa86a" stroke-width="2.6" stroke-linecap="round"/><path d="M24 11c4-6 10-7 14-4-3 5-9 6-14 4z" fill="#6fcf83"/><circle cx="13" cy="31" r="8.5" fill="#d9454a"/><circle cx="35" cy="31" r="8.5" fill="#b52f36"/><circle cx="10.4" cy="28" r="2.5" fill="#ff9a9a" opacity=".7"/><circle cx="32.4" cy="28" r="2.5" fill="#ff9a9a" opacity=".55"/></svg>`,
+  lemon: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><ellipse cx="24" cy="26" rx="14" ry="11" fill="#f2cf4a"/><path d="M24 15c4-4 9-4 11-1-3 3-7 3-11 1z" fill="#7ccf6b"/><path d="M10 26c-4 0-6 2-6 4 3 1 6 0 8-2M38 26c4 0 6 2 6 4-3 1-6 0-8-2" fill="#e0b53a"/><ellipse cx="19" cy="22" rx="4" ry="2.4" fill="#fff3a8" opacity=".6"/><path d="M14 30c4 4 16 4 20 0" fill="none" stroke="#d8ac2e" stroke-width="1.2" opacity=".6"/></svg>`,
+  bell: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><path d="M24 8c-7 0-11 5-11 13v7l-4 6h30l-4-6v-7c0-8-4-13-11-13z" fill="#edc05a"/><path d="M24 8c-4 0-7 2-9 5 3-1 6-1 9-1s6 0 9 1c-2-3-5-5-9-5z" fill="#fff0b8" opacity=".65"/><rect x="11" y="34" width="26" height="4" rx="2" fill="#b98b28"/><circle cx="24" cy="41" r="3.2" fill="#d9a93c"/><path d="M20 3h8" stroke="#b98b28" stroke-width="3" stroke-linecap="round"/></svg>`,
+  star: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><path d="M24 5l5.6 11.4 12.4 1.8-9 8.8 2.1 12.4L24 33.6 12.9 39.4 15 27 6 18.2l12.4-1.8L24 5z" fill="#f2c94c" stroke="#a97a1e" stroke-width="1.4"/><path d="M24 11l3 6.2 6.6 1-4.8 4.7 1.1 6.6L24 26.4l-5.9 3.1 1.1-6.6-4.8-4.7 6.6-1L24 11z" fill="#fff0ad" opacity=".55"/></svg>`,
+  diamond: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><path d="M14 8h20l7 11-17 23L7 19l7-11z" fill="#59d6e8"/><path d="M14 8l10 11 10-11M7 19h34M24 42L17 19M24 42l7-23" fill="none" stroke="#1d7f92" stroke-width="1.3" opacity=".8"/><path d="M14 8L7 19h17L14 8z" fill="#a8f0f8" opacity=".55"/></svg>`,
+  seven: `<svg viewBox="0 0 48 48" class="slot-symbol" aria-hidden="true"><text x="24" y="37" text-anchor="middle" font-family="Roboto,system-ui,sans-serif" font-size="34" font-weight="900" fill="#f2c94c" stroke="#8a6418" stroke-width="1.6">7</text><path d="M37 9l1.2 2.8L41 13l-2.8 1.2L37 17l-1.2-2.8L33 13l2.8-1.2L37 9z" fill="#fff0ad"/></svg>`,
+};
 const SLOT_WEIGHTS = { cherry: 30, lemon: 24, bell: 18, star: 12, diamond: 8, seven: 4 };
 const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+const GEM_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9l4-6z" fill="currentColor" opacity=".95"/><path d="M7 3l5 6 5-6M3 9h18M12 21L8.5 9M12 21l3.5-12" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1"/></svg>`;
+const BOMB_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="13" r="7" fill="currentColor"/><path d="M16 8l3-3M18 4l2 2M19 7l2-1M17 5l1-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="11" r="2" fill="rgba(255,255,255,.35)"/></svg>`;
 
 const S = {
   data: null,
   tab: "games",
   game: null,
+  feeTimer: 0,
   dice: { bet: 20, target: 50, direction: "over", busy: false },
   crash: { id: null, startAt: 0, alive: false, timer: 0, poll: 0, raf: 0, point: 0, busy: false },
   mines: { bet: 20, mines: 3, round: null, busy: false },
   slots: { bet: 20, busy: false },
-  roulette: { chip: 10, bets: [], busy: false },
+  roulette: { chip: 10, bets: [], busy: false, wheelAngle: 0, ballAngle: 0, ballRadius: 116, animSeq: 0 },
 };
 
 class ApiError extends Error {
@@ -74,14 +84,29 @@ function showApp() {
   $("#app").hidden = false;
 }
 
+function scheduleFeeRefresh() {
+  clearTimeout(S.feeTimer);
+  const at = S.data && S.data.config ? S.data.config.withdrawFeeRefreshAt : 0;
+  if (!at) return;
+  const ms = Math.max(1500, at * 1000 - Date.now() + 1500);
+  S.feeTimer = setTimeout(async () => {
+    try {
+      if (!S.data) return;
+      apply(await api("/api/state"));
+    } catch {}
+  }, ms);
+}
+
 function apply(data) {
   if (!data || !data.ok) return;
   S.data = data;
+  scheduleFeeRefresh();
   renderBalances();
   renderGameGrid();
   renderDaily();
   if (S.tab === "wallet") renderWallet();
   if (S.tab === "history") renderHistory();
+  if (S.tab === "profile") renderProfile();
   if (S.tab === "fair") renderFair();
 }
 
@@ -123,10 +148,14 @@ function renderDaily() {
 
 function setTab(tab) {
   S.tab = tab;
-  $$(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  const active = tab === "fair" ? "profile" : tab;
+  $$(".navbtn").forEach((b) => b.classList.toggle("active", b.dataset.tab === active));
   $$(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
   if (tab === "wallet") renderWallet();
   if (tab === "history") renderHistory();
+  if (tab === "profile") renderProfile();
   if (tab === "fair") renderFair();
 }
 
@@ -141,6 +170,7 @@ function openGame(id) {
 }
 
 function closeGame() {
+  cancelRouletteAnimation();
   stopCrash();
   $("#game").hidden = true;
   S.game = null;
@@ -197,8 +227,20 @@ function renderDice() {
   const d = S.dice;
   const body = $("#game-body");
   body.innerHTML = `
-    <div class="panel">
-      <div class="dice-display"><div class="dice-face" id="dice-face">—</div></div>
+    <div class="panel dice-panel">
+      <div class="dice-stage">
+        <div class="dice-glow"></div>
+        <div class="dice-face" id="dice-face"><span class="dice-value">—</span><span class="dice-label">результат 0–100</span></div>
+        <div class="dice-track" id="dice-track">
+          <div class="dice-zone" id="dice-zone"></div>
+          <div class="dice-threshold" id="dice-threshold"><i></i></div>
+          <div class="dice-marker" id="dice-marker" hidden><i></i></div>
+          <span class="dice-tick" style="left:0%">0</span>
+          <span class="dice-tick" style="left:50%">50</span>
+          <span class="dice-tick" style="left:100%">100</span>
+        </div>
+        <div class="dice-hint" id="dice-hint"></div>
+      </div>
       <div id="dice-banner"></div>
       <div class="field mt14"><span>Ставка</span></div>
       ${betRow("dice-bet", d.bet, cfg.minBet, cfg.maxBet)}
@@ -236,6 +278,15 @@ function renderDice() {
     $("#dice-chance", body).textContent = `${Math.round(chance * 100)}%`;
     $("#dice-mult", body).textContent = `${mult.toFixed(2)}x`;
     $("#dice-payout", body).textContent = fmt(Math.floor(d.bet * mult));
+    const zone = $("#dice-zone", body);
+    const threshold = $("#dice-threshold", body);
+    const hint = $("#dice-hint", body);
+    if (zone) {
+      zone.style.left = d.direction === "over" ? `${d.target}%` : "0%";
+      zone.style.width = d.direction === "over" ? `${100 - d.target}%` : `${d.target}%`;
+    }
+    if (threshold) threshold.style.left = `${d.target}%`;
+    if (hint) hint.textContent = d.direction === "over" ? `Победа при результате выше ${d.target}` : `Победа при результате ниже ${d.target}`;
   };
   slider.addEventListener("input", update);
   $$("#dice-dir button", body).forEach((b) =>
@@ -254,8 +305,12 @@ function renderDice() {
     const button = $("#dice-roll", body);
     button.disabled = true;
     const face = $("#dice-face", body);
+    const value = $(".dice-value", face);
+    const marker = $("#dice-marker", body);
+    face.classList.remove("win", "lose");
     face.classList.add("rolling");
-    const tick = setInterval(() => (face.textContent = (Math.random() * 100).toFixed(2)), 60);
+    if (marker) marker.hidden = true;
+    const tick = setInterval(() => (value.textContent = (Math.random() * 100).toFixed(2)), 60);
     try {
       const [data] = await Promise.all([
         api("/api/games/dice", { bet: d.bet, target: d.target, direction: d.direction, idem: crypto.randomUUID() }),
@@ -265,7 +320,13 @@ function renderDice() {
       face.classList.remove("rolling");
       apply(data);
       const round = data.round;
-      face.textContent = Number(round.result.roll).toFixed(2);
+      value.textContent = Number(round.result.roll).toFixed(2);
+      face.classList.add(round.result.win ? "win" : "lose");
+      if (marker) {
+        marker.hidden = false;
+        marker.style.left = `${Math.max(0.5, Math.min(99.5, Number(round.result.roll)))}%`;
+        marker.classList.toggle("miss", !round.result.win);
+      }
       const banner = $("#dice-banner", body);
       if (round.result.win) {
         banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.roll} ${d.direction === "over" ? ">" : "<"} ${d.target} · ${round.result.multiplier.toFixed(2)}x</div></div>`;
@@ -275,6 +336,7 @@ function renderDice() {
     } catch (error) {
       clearInterval(tick);
       face.classList.remove("rolling");
+      if (marker) marker.hidden = true;
       toast(error.message);
     } finally {
       d.busy = false;
@@ -344,38 +406,82 @@ function drawCrashCurve(elapsed) {
   const span = Math.max(4000, elapsed);
   const top = Math.max(2, crashMultiplier(elapsed));
   ctx.clearRect(0, 0, w, h);
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, "rgba(143,227,164,.35)");
-  grad.addColorStop(1, "rgba(143,227,164,0)");
-  ctx.beginPath();
-  ctx.moveTo(0, h);
-  for (let t = 0; t <= elapsed; t += 40) {
-    const x = (t / span) * w;
-    const y = h - (crashMultiplier(t) / top) * h * 0.82 - h * 0.06;
-    ctx.lineTo(x, y);
+  ctx.strokeStyle = "rgba(143,227,164,.08)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 7]);
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, (h / 4) * i);
+    ctx.lineTo(w, (h / 4) * i);
+    ctx.stroke();
+  }
+  for (let i = 1; i < 6; i++) {
+    ctx.beginPath();
+    ctx.moveTo((w / 6) * i, 0);
+    ctx.lineTo((w / 6) * i, h);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const points = [];
+  for (let t = 0; t <= elapsed; t += 32) {
+    points.push({ x: (t / span) * w, y: h - (crashMultiplier(t) / top) * h * 0.82 - h * 0.06 });
   }
   const endX = (elapsed / span) * w;
   const endY = h - (crashMultiplier(elapsed) / top) * h * 0.82 - h * 0.06;
+  points.push({ x: endX, y: endY });
+  const area = ctx.createLinearGradient(0, 0, 0, h);
+  area.addColorStop(0, "rgba(143,227,164,.38)");
+  area.addColorStop(0.65, "rgba(143,227,164,.10)");
+  area.addColorStop(1, "rgba(143,227,164,0)");
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  points.forEach((p) => ctx.lineTo(p.x, p.y));
   ctx.lineTo(endX, h);
   ctx.closePath();
-  ctx.fillStyle = grad;
+  ctx.fillStyle = area;
   ctx.fill();
+  const stroke = ctx.createLinearGradient(0, 0, endX + 1, 0);
+  stroke.addColorStop(0, "rgba(143,227,164,.55)");
+  stroke.addColorStop(0.7, "#8fe3a4");
+  stroke.addColorStop(1, "#edc76a");
   ctx.beginPath();
-  for (let t = 0; t <= elapsed; t += 40) {
-    const x = (t / span) * w;
-    const y = h - (crashMultiplier(t) / top) * h * 0.82 - h * 0.06;
-    if (t === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.lineTo(endX, endY);
-  ctx.strokeStyle = "#8fe3a4";
-  ctx.lineWidth = 2.5;
+  points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2.6;
   ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.shadowColor = "rgba(143,227,164,.55)";
+  ctx.shadowBlur = 12;
   ctx.stroke();
+  ctx.shadowBlur = 0;
+  const prev = points[points.length - 2] || points[0];
+  const angle = Math.atan2(endY - prev.y, endX - prev.x || 0.001);
+  ctx.save();
+  ctx.translate(endX, endY);
+  ctx.rotate(angle);
+  ctx.fillStyle = "rgba(237,199,106,.85)";
   ctx.beginPath();
-  ctx.arc(endX, endY, 4, 0, Math.PI * 2);
-  ctx.fillStyle = "#8fe3a4";
+  ctx.moveTo(-14, 0);
+  ctx.lineTo(-4, 4.5);
+  ctx.lineTo(-4, -4.5);
+  ctx.closePath();
   ctx.fill();
+  ctx.fillStyle = "#e9fff0";
+  ctx.shadowColor = "#8fe3a4";
+  ctx.shadowBlur = 14;
+  ctx.beginPath();
+  ctx.moveTo(8, 0);
+  ctx.lineTo(-5, 4.6);
+  ctx.lineTo(-2.5, 0);
+  ctx.lineTo(-5, -4.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#0b120e";
+  ctx.beginPath();
+  ctx.arc(0.6, 0, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 function startCrashUi() {
@@ -592,17 +698,18 @@ function renderMinesArea() {
     const isPick = picks.includes(i);
     if (isPick) {
       cls = "safe";
-      content = "💎";
+      content = `<span class="gem">${GEM_SVG}</span>`;
     }
     if (ended) {
       if (i === hit) {
         cls = "bomb";
-        content = "💥";
+        content = `<span class="bomb">${BOMB_SVG}</span>`;
       } else if (deck[i]) {
         cls = "bomb dim";
-        content = "💣";
+        content = `<span class="bomb">${BOMB_SVG}</span>`;
       } else if (!isPick) {
         cls = "dim";
+        content = `<span class="dot-mark"></span>`;
       }
     }
     cells.push(`<button class="mine-cell ${cls}" data-cell="${i}" ${running ? "" : "disabled"}>${content}</button>`);
@@ -676,10 +783,14 @@ function renderSlots() {
   const body = $("#game-body");
   const last = S.slots.last;
   body.innerHTML = `
-    <div class="slots-machine">
-      <div class="reel" id="reel0">🍒</div>
-      <div class="reel" id="reel1">🔔</div>
-      <div class="reel" id="reel2">⭐</div>
+    <div class="slot-cabinet">
+      <div class="slots-machine">
+        <div class="reel" id="reel0">🍒</div>
+        <div class="reel" id="reel1">🔔</div>
+        <div class="reel" id="reel2">⭐</div>
+        <div class="slot-payline"><i></i><i></i><i></i></div>
+      </div>
+      <div class="slot-base"><span>37</span> MARGY SLOTS <span>3 reels</span></div>
     </div>
     <div id="slots-banner">${last ? slotsBanner(last) : ""}</div>
     <div class="panel mt14">
@@ -690,8 +801,9 @@ function renderSlots() {
     <div class="panel">
       <div class="panel-title">Выплаты за линию</div>
       <div class="paytable">
-        ${Object.entries(SYMBOLS).map(([k, v]) => `<span>${v} ×3 — ${[5, 7, 11, 17, 28, 60][Object.keys(SYMBOLS).indexOf(k)]}x</span>`).join("")}
+        ${Object.entries(SYMBOLS).map(([k, v]) => `<span class="pay"><b>${v}</b><em>×3 · ${[5, 7, 11, 17, 28, 60][Object.keys(SYMBOLS).indexOf(k)]}x</em></span>`).join("")}
       </div>
+      <div class="paytable-note">Два одинаковых символа платят меньше, RTP ≈ 94.8%</div>
     </div>`;
   wireBetRow(body, "slots-bet", (v) => (S.slots.bet = v));
   if (last) highlightReels(last.result.symbols);
@@ -709,7 +821,7 @@ function highlightReels(symbols) {
   symbols.forEach((sym, i) => {
     const reel = $(`#reel${i}`);
     if (!reel) return;
-    reel.textContent = SYMBOLS[sym];
+    reel.innerHTML = SYMBOLS[sym];
     const counts = symbols.filter((s) => s === sym).length;
     reel.classList.toggle("hit", counts >= 2);
   });
@@ -724,7 +836,7 @@ async function spinSlots() {
   reels.forEach((r) => r.classList.add("spinning"));
   const keys = Object.keys(SYMBOLS);
   const timer = setInterval(() => {
-    reels.forEach((r) => (r.textContent = SYMBOLS[keys[Math.floor(Math.random() * keys.length)]]));
+    reels.forEach((r) => (r.innerHTML = SYMBOLS[keys[Math.floor(Math.random() * keys.length)]]));
   }, 90);
   try {
     const data = await api("/api/games/slots", { bet: S.slots.bet, idem: crypto.randomUUID() });
@@ -733,7 +845,7 @@ async function spinSlots() {
     await sleep(500);
     for (let i = 0; i < 3; i++) {
       reels[i].classList.remove("spinning");
-      reels[i].textContent = SYMBOLS[symbols[i]];
+      reels[i].innerHTML = SYMBOLS[symbols[i]];
       await sleep(240);
     }
     clearInterval(timer);
@@ -749,6 +861,207 @@ async function spinSlots() {
     S.slots.busy = false;
     button.disabled = false;
   }
+}
+
+const WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const WHEEL_STEP = 360 / 37;
+
+function wheelPoint(angle, radius) {
+  const rad = (angle * Math.PI) / 180;
+  return [160 + Math.sin(rad) * radius, 160 - Math.cos(rad) * radius];
+}
+
+function pocketSector(a0, a1, r0, r1) {
+  const [x0, y0] = wheelPoint(a0, r1);
+  const [x1, y1] = wheelPoint(a1, r1);
+  const [x2, y2] = wheelPoint(a1, r0);
+  const [x3, y3] = wheelPoint(a0, r0);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r1} ${r1} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}A${r0} ${r0} 0 0 0 ${x3.toFixed(2)} ${y3.toFixed(2)}Z`;
+}
+
+function wheelColor(n) {
+  return n === 0 ? "green" : RED.has(n) ? "red" : "black";
+}
+
+function rouletteWheelMarkup() {
+  const pockets = WHEEL_ORDER.map((n, i) => {
+    const a0 = i * WHEEL_STEP - WHEEL_STEP / 2;
+    return `<path id="wheel-pocket-${n}" class="wpocket ${wheelColor(n)}" d="${pocketSector(a0, a0 + WHEEL_STEP, 80, 146)}"/>`;
+  }).join("");
+  const separators = WHEEL_ORDER.map((_, i) => {
+    const a = i * WHEEL_STEP - WHEEL_STEP / 2;
+    const [x0, y0] = wheelPoint(a, 80);
+    const [x1, y1] = wheelPoint(a, 146);
+    return `<line class="wsep" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"/>`;
+  }).join("");
+  const numbers = WHEEL_ORDER.map((n, i) => {
+    const a = i * WHEEL_STEP;
+    const [x, y] = wheelPoint(a, 134);
+    return `<text class="wnum" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" transform="rotate(${a.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})">${n}</text>`;
+  }).join("");
+  const deflectors = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+    const [x, y] = wheelPoint(a + 4.8, 96);
+    return `<circle class="wdeflector" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.4"/>`;
+  }).join("");
+  const rimTicks = Array.from({ length: 72 }, (_, i) => {
+    const a = i * 5;
+    const [x0, y0] = wheelPoint(a, 147.5);
+    const [x1, y1] = wheelPoint(a, 151.5);
+    return `<line class="wrim-tick" x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"/>`;
+  }).join("");
+  const screws = Array.from({ length: 12 }, (_, i) => {
+    const [x, y] = wheelPoint(i * 30 + 15, 150);
+    return `<circle class="wscrew" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.7"/>`;
+  }).join("");
+  return `<svg id="roulette-wheel" class="roulette-wheel" viewBox="0 0 320 320" role="img" aria-label="Европейское колесо рулетки">
+    <defs>
+      <radialGradient id="wrimGrad" cx="38%" cy="28%" r="78%">
+        <stop offset="0" stop-color="#3b5a42"/><stop offset=".55" stop-color="#1d3224"/><stop offset="1" stop-color="#0d1710"/>
+      </radialGradient>
+      <radialGradient id="wtrackGrad" cx="50%" cy="42%" r="62%">
+        <stop offset="0" stop-color="#22362a"/><stop offset="1" stop-color="#080d09"/>
+      </radialGradient>
+      <linearGradient id="whubGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#e7cf8a"/><stop offset=".45" stop-color="#9b7c39"/><stop offset="1" stop-color="#4d3a14"/>
+      </linearGradient>
+      <radialGradient id="wcapGrad" cx="35%" cy="30%" r="75%">
+        <stop offset="0" stop-color="#fff2c6"/><stop offset=".5" stop-color="#e3bd63"/><stop offset="1" stop-color="#8a6524"/>
+      </radialGradient>
+      <radialGradient id="wballGrad" cx="34%" cy="30%" r="75%">
+        <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f4f0e4"/><stop offset="1" stop-color="#bdb5a2"/>
+      </radialGradient>
+      <filter id="wballShadow" x="-200%" y="-200%" width="400%" height="400%">
+        <feDropShadow dx="1" dy="2" stdDeviation="1.6" flood-color="#000" flood-opacity=".65"/>
+      </filter>
+      <filter id="wglow" x="-60%" y="-60%" width="220%" height="220%">
+        <feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+      </filter>
+    </defs>
+    <circle class="wrim" cx="160" cy="160" r="153"/>
+    <circle class="wrim-inner" cx="160" cy="160" r="148"/>
+    <circle class="wtrack-ring" cx="160" cy="160" r="147"/>
+    ${rimTicks}
+    ${screws}
+    <g id="wheel-rotor" class="wheel-rotor">
+      <circle cx="160" cy="160" r="146" fill="url(#wtrackGrad)"/>
+      ${pockets}
+      ${separators}
+      ${numbers}
+      <circle class="winnertrack" cx="160" cy="160" r="80"/>
+      ${deflectors}
+      <circle class="whub" cx="160" cy="160" r="76"/>
+      <circle class="whub-mid" cx="160" cy="160" r="58"/>
+      <g class="wspokes">
+        <line x1="160" y1="106" x2="160" y2="132"/><line x1="160" y1="188" x2="160" y2="214"/>
+        <line x1="106" y1="160" x2="132" y2="160"/><line x1="188" y1="160" x2="214" y2="160"/>
+        <line x1="122" y1="122" x2="137" y2="137"/><line x1="183" y1="183" x2="198" y2="198"/>
+        <line x1="198" y1="122" x2="183" y2="137"/><line x1="137" y1="183" x2="122" y2="198"/>
+      </g>
+      <circle class="wcap" cx="160" cy="160" r="26"/>
+      <text class="wcap-mark" x="160" y="166" text-anchor="middle">M</text>
+    </g>
+    <g id="ball-orbit" class="wball-orbit">
+      <g id="wheel-ball" class="wheel-ball">
+        <circle class="wball-shadow" cx="160" cy="50" r="7.4"/>
+        <circle class="wball" cx="160" cy="50" r="6.6"/>
+        <circle class="wball-shine" cx="157.6" cy="47.4" r="1.7"/>
+      </g>
+    </g>
+    <g class="wpointer"><path d="M160 1 L150 21 L170 21 Z"/><circle cx="160" cy="23" r="2.4"/></g>
+  </svg>`;
+}
+
+function rouletteHistoryMarkup() {
+  const rounds = (S.data.rounds || []).filter((r) => r.game === "roulette" && r.status === "settled").slice(0, 12);
+  if (!rounds.length) return `<span class="rhist-empty">История ещё пуста</span>`;
+  return rounds.map((r) => `<span class="rhist ${wheelColor(Number(r.result.number))}">${r.result.number}</span>`).join("");
+}
+
+function syncRouletteWheel() {
+  const rotor = $("#wheel-rotor");
+  const orbit = $("#ball-orbit");
+  const ball = $("#wheel-ball");
+  if (rotor) rotor.style.transform = `rotate(${S.roulette.wheelAngle || 0}deg)`;
+  if (orbit) orbit.style.transform = `rotate(${S.roulette.ballAngle || 0}deg)`;
+  if (ball) ball.setAttribute("transform", "translate(0 0)");
+}
+
+function cancelRouletteAnimation() {
+  S.roulette.animSeq += 1;
+  const wrap = $("#roulette-wheel-wrap");
+  if (wrap) wrap.classList.remove("spinning");
+}
+
+function animateRoulette(number) {
+  const rotor = $("#wheel-rotor");
+  const orbit = $("#ball-orbit");
+  const ball = $("#wheel-ball");
+  const wrap = $("#roulette-wheel-wrap");
+  if (!rotor || !orbit || !ball) return Promise.resolve();
+  const seq = S.roulette.animSeq;
+  const base = S.roulette.wheelAngle || 0;
+  const index = Math.max(0, WHEEL_ORDER.indexOf(Number(number)));
+  const targetMod = ((-index * WHEEL_STEP) % 360 + 360) % 360;
+  const currentMod = ((base % 360) + 360) % 360;
+  let align = targetMod - currentMod;
+  if (align < 0) align += 360;
+  const turns = 4 + Math.floor(Math.random() * 2);
+  const endWheel = base + turns * 360 + align;
+  const startBall = S.roulette.ballAngle || 0;
+  const endBall = startBall - (6 + Math.floor(Math.random() * 2)) * 360;
+  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const duration = reduced ? 900 : 5200;
+  const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (cb) => setTimeout(() => cb(performance.now()), 16);
+  const start = performance.now();
+  if (wrap) wrap.classList.add("spinning");
+  return new Promise((resolve) => {
+    const frame = (now) => {
+      if (seq !== S.roulette.animSeq) return resolve();
+      const t = Math.min(1, (now - start) / duration);
+      const ew = 1 - Math.pow(1 - t, 5);
+      const eb = 1 - Math.pow(1 - t, 4);
+      rotor.style.transform = `rotate(${(base + (endWheel - base) * ew).toFixed(2)}deg)`;
+      orbit.style.transform = `rotate(${(startBall + (endBall - startBall) * eb).toFixed(2)}deg)`;
+      let drop = 0;
+      if (t > 0.64) {
+        const q = (t - 0.64) / 0.36;
+        drop = 20 * Math.min(1, q * q);
+      }
+      const lift = t < 0.07 ? -20 * (t / 0.07) : -20;
+      ball.setAttribute("transform", `translate(0 ${(lift + drop).toFixed(2)})`);
+      if (t < 1) return raf(frame);
+      S.roulette.wheelAngle = ((endWheel % 360) + 360) % 360;
+      S.roulette.ballAngle = 0;
+      S.roulette.ballRadius = 116;
+      syncRouletteWheel();
+      if (wrap) wrap.classList.remove("spinning");
+      resolve();
+    };
+    raf(frame);
+  });
+}
+
+function rouletteBetWins(type, value, number) {
+  switch (type) {
+    case "straight": return Number(value) === number;
+    case "red": return RED.has(number) && number !== 0;
+    case "black": return number !== 0 && !RED.has(number);
+    case "even": return number !== 0 && number % 2 === 0;
+    case "odd": return number % 2 === 1;
+    case "low": return number >= 1 && number <= 18;
+    case "high": return number >= 19 && number <= 36;
+    case "dozen": return number >= 1 + 12 * (Number(value) - 1) && number <= 12 * Number(value);
+    case "column": return number !== 0 && ((number - 1) % 3) + 1 === Number(value);
+    default: return false;
+  }
+}
+
+function markRouletteResult(number) {
+  $$("#roulette-felt [data-type]").forEach((b) => {
+    if (rouletteBetWins(b.dataset.type, Number(b.dataset.value), number)) b.classList.add("win");
+  });
+  const pocket = $(`#wheel-pocket-${number}`);
+  if (pocket) pocket.classList.add("win");
 }
 
 function rouletteBets() {
@@ -769,25 +1082,33 @@ function addRouletteBet(type, value) {
 }
 
 function renderRoulette() {
-  const cfg = S.data.config;
+  cancelRouletteAnimation();
   const body = $("#game-body");
   body.innerHTML = `
-    <div class="roulette-head">
-      <div class="bets-total">Ставка: <b id="roulette-total">0</b> фишек</div>
-      <div style="display:flex;gap:6px">
-        <button class="btn btn-sm btn-outline" id="roulette-undo">Отменить</button>
-        <button class="btn btn-sm btn-outline" id="roulette-clear">Сброс</button>
+    <div class="roulette-history" id="roulette-history">${rouletteHistoryMarkup()}</div>
+    <div class="roulette-stage">
+      <div class="roulette-wheel-wrap" id="roulette-wheel-wrap">
+        ${rouletteWheelMarkup()}
       </div>
+      <div class="wheel-caption" id="roulette-caption">Европейское колесо · 37 секторов</div>
     </div>
-    <div id="roulette-felt"></div>
-    <div class="panel">
+    <div class="roulette-felt" id="roulette-felt"></div>
+    <div class="panel roulette-controls">
+      <div class="roulette-total-row">
+        <div class="bets-total">Ставка: <b id="roulette-total">0</b> фишек</div>
+        <div class="roulette-mini">
+          <button class="btn btn-sm btn-outline" id="roulette-undo">Отменить</button>
+          <button class="btn btn-sm btn-outline" id="roulette-clear">Сброс</button>
+        </div>
+      </div>
       <div class="field"><span>Фишка</span></div>
       <div class="quick" id="roulette-chips">
         ${[5, 10, 25, 50, 100].map((v) => `<button class="chipbtn ${S.roulette.chip === v ? "sel" : ""}" data-chip="${v}">${v}</button>`).join("")}
       </div>
-      <button class="btn btn-primary btn-lg mt14" id="roulette-spin">Крутить</button>
+      <button class="btn btn-primary btn-lg mt14" id="roulette-spin">Крутить колесо</button>
     </div>
     <div id="roulette-banner"></div>`;
+  syncRouletteWheel();
   $$("#roulette-chips [data-chip]", body).forEach((b) =>
     b.addEventListener("click", () => {
       S.roulette.chip = Number(b.dataset.chip);
@@ -806,6 +1127,11 @@ function renderRoulette() {
   renderRouletteFelt();
 }
 
+function stackMark(stacks, type, value) {
+  const amount = stacks[`${type}:${value || 0}`];
+  return amount ? `<span class="bet-mark">${amount >= 1000 ? (amount / 1000).toFixed(1) + "k" : amount}</span>` : "";
+}
+
 function renderRouletteFelt() {
   const felt = $("#roulette-felt");
   if (!felt) return;
@@ -814,37 +1140,34 @@ function renderRouletteFelt() {
     const key = `${b.type}:${b.value || 0}`;
     stacks[key] = (stacks[key] || 0) + b.amount;
   });
-  const cells = [`<button class="rnum zero ${stacks["straight:0"] ? "hit" : ""}" data-type="straight" data-value="0">0 ${stacks["straight:0"] ? `<span class="stack">${stacks["straight:0"]}</span>` : ""}</button>`];
-  for (let n = 1; n <= 36; n++) {
+  const rows = [[], [], []];
+  for (let n = 3; n <= 36; n += 3) rows[0].push(n);
+  for (let n = 2; n <= 35; n += 3) rows[1].push(n);
+  for (let n = 1; n <= 34; n += 3) rows[2].push(n);
+  const numberCells = rows.flat().map((n) => {
     const color = RED.has(n) ? "red" : "black";
-    const stack = stacks[`straight:${n}`];
-    cells.push(`<button class="rnum ${color}" data-type="straight" data-value="${n}">${n}${stack ? `<span class="stack">${stack}</span>` : ""}</button>`);
-  }
+    return `<button class="rnum ${color}" data-type="straight" data-value="${n}" title="Прямая ставка на ${n}">${n}${stackMark(stacks, "straight", n)}</button>`;
+  }).join("");
+  const columns = [3, 2, 1].map((c) => `<button class="rcol" data-type="column" data-value="${c}" title="Колонка ${c}">2:1${stackMark(stacks, "column", c)}</button>`).join("");
+  const dozens = [1, 2, 3].map((d) => `<button class="rdoz" data-type="dozen" data-value="${d}" title="Дюжина ${d}">${d === 1 ? "1–12" : d === 2 ? "13–24" : "25–36"}${stackMark(stacks, "dozen", d)}</button>`).join("");
   const outside = [
-    ["red", "Красное", "red"],
-    ["black", "Чёрное", ""],
-    ["even", "Чёт", ""],
-    ["odd", "Нечет", ""],
     ["low", "1–18", ""],
+    ["even", "Чёт", ""],
+    ["red", "Красное", "red"],
+    ["black", "Чёрное", "black"],
+    ["odd", "Нечет", ""],
     ["high", "19–36", ""],
-    ["dozen", "1-я дюжина", "", 1],
-    ["dozen", "2-я дюжина", "", 2],
-    ["dozen", "3-я дюжина", "", 3],
-    ["column", "1-я колонка", "", 1],
-    ["column", "2-я колонка", "", 2],
-    ["column", "3-я колонка", "", 3],
-  ];
+  ].map(([type, label, cls]) => `<button class="robet ${cls}" data-type="${type}" data-value="0" title="${label}">${label}${stackMark(stacks, type, 0)}</button>`).join("");
   felt.innerHTML = `
-    <div class="roulette-grid">${cells.join("")}</div>
-    <div class="outside">
-      ${outside
-        .map(([type, label, cls, value]) => {
-          const key = `${type}:${value || 0}`;
-          return `<button class="obet ${cls}" data-type="${type}" data-value="${value || 0}">${label}${stacks[key] ? `<span class="stack">${stacks[key]}</span>` : ""}</button>`;
-        })
-        .join("")}
-    </div>
-    <div id="roulette-result"></div>`;
+    <div class="rtable">
+      <div class="rtable-main">
+        <button class="rzero" data-type="straight" data-value="0" title="Прямая ставка на 0">0${stackMark(stacks, "straight", 0)}</button>
+        <div class="rgrid">${numberCells}</div>
+        <div class="rcols">${columns}</div>
+      </div>
+      <div class="rdozens">${dozens}</div>
+      <div class="routside">${outside}</div>
+    </div>`;
   $$("[data-type]", felt).forEach((b) =>
     b.addEventListener("click", () => addRouletteBet(b.dataset.type, Number(b.dataset.value)))
   );
@@ -858,30 +1181,48 @@ async function spinRoulette() {
   if (betTotal() > S.data.chips) return toast("Недостаточно фишек");
   S.roulette.busy = true;
   const button = $("#roulette-spin");
-  button.disabled = true;
+  const felt = $("#roulette-felt");
+  const banner = $("#roulette-banner");
+  const caption = $("#roulette-caption");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Крутится…";
+  }
+  if (banner) banner.innerHTML = "";
+  $$(".wpocket.win").forEach((p) => p.classList.remove("win"));
+  if (felt) felt.classList.add("locked");
+  if (caption) caption.textContent = "Шарик в игре…";
   const bets = S.roulette.bets.map((b) => ({ ...b }));
   try {
     const data = await api("/api/games/roulette", { bets, idem: crypto.randomUUID() });
     const round = data.round;
-    const number = round.result.number;
+    const number = Number(round.result.number);
     apply(data);
-    $$(".rnum", $("#roulette-felt")).forEach((c) => {
-      if (Number(c.dataset.value) === number) c.classList.add("hit");
-    });
-    const banner = $("#roulette-banner");
-    const color = number === 0 ? "зелёное" : RED.has(number) ? "красное" : "чёрное";
-    if (round.result.win) {
-      banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div></div>`;
-    } else {
-      banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
-    }
+    await animateRoulette(number);
     S.roulette.bets = [];
+    if (felt) felt.classList.remove("locked");
     renderRouletteFelt();
+    markRouletteResult(number);
+    const history = $("#roulette-history");
+    if (history) history.innerHTML = rouletteHistoryMarkup();
+    const color = number === 0 ? "зелёное" : RED.has(number) ? "красное" : "чёрное";
+    if (caption) caption.textContent = `Выпало ${number} · ${color}`;
+    if (banner) {
+      if (round.result.win) {
+        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div></div>`;
+      } else {
+        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
+      }
+    }
   } catch (error) {
+    if (felt) felt.classList.remove("locked");
     toast(error.message);
   } finally {
     S.roulette.busy = false;
-    button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Крутить колесо";
+    }
   }
 }
 
@@ -914,11 +1255,15 @@ function renderWallet() {
   }
   const day = d.day;
   const pct = day.limit ? Math.min(100, (day.wagered / day.limit) * 100) : 0;
+  const feePct = ((d.config.withdrawFeeBps || 0) / 100).toFixed(0);
+  const next = d.config.withdrawFeeRefreshAt ? timeText(d.config.withdrawFeeRefreshAt) : "";
   $("#limit-card").innerHTML = `
     <div class="row"><span>Оборот за сегодня</span><b>${fmt(day.wagered)} / ${fmt(day.limit)}</b></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="row"><span>Выигрыш</span><b>${fmt(day.won)}</b></div>
     <div class="row"><span>Проигрыш</span><b>${fmt(day.lost)}</b></div>
+    <div class="row" style="margin-top:6px"><span>Комиссия на вывод</span><b>${feePct}%</b></div>
+    <div class="row"><span>Следующее обновление комиссии</span><b>${next || "каждый час"}</b></div>
     <div class="row" style="margin-top:6px"><span>Максимальный выигрыш за раунд</span><b>${fmt(d.config.maxWin)}</b></div>`;
   $("#mock-tools").hidden = !d.config.mock;
 }
@@ -936,8 +1281,10 @@ function closeSheet() {
   $("#sheet").hidden = true;
 }
 
-function depositSheet() {
+async function depositSheet() {
+  try { apply(await api("/api/state")); } catch {}
   const cfg = S.data.config;
+  const next = cfg.withdrawFeeRefreshAt ? timeText(cfg.withdrawFeeRefreshAt) : "через час";
   openSheet(
     "Пополнить фишки",
     `
@@ -947,7 +1294,7 @@ function depositSheet() {
     </div>
     <label class="field mt14"><span>Сумма, M</span><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${cfg.minDeposit}" value="${cfg.minDeposit}"></label>
     <button class="btn btn-primary" id="deposit-go">Пополнить</button>
-    <p class="sheet-note">Минимум ${cfg.minDeposit} M. Фишки можно вывести обратно с комиссией ${(cfg.withdrawFeeBps / 100).toFixed(0)}%.</p>`
+    <p class="sheet-note">Минимум ${cfg.minDeposit} M. Комиссия на вывод сейчас ${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}% и меняется каждый час. Следующее обновление: ${next}.</p>`
   );
   $$("#deposit-presets [data-amount]").forEach((b) =>
     b.addEventListener("click", () => ($("#deposit-amount").value = b.dataset.amount))
@@ -969,14 +1316,16 @@ function depositSheet() {
   });
 }
 
-function withdrawSheet() {
+async function withdrawSheet() {
+  try { apply(await api("/api/state")); } catch {}
   const cfg = S.data.config;
+  const next = cfg.withdrawFeeRefreshAt ? timeText(cfg.withdrawFeeRefreshAt) : "через час";
   openSheet(
     "Вывести в коины",
     `
-    <p class="fine" style="margin-top:0">Фишки сгорают, коины зачисляются в кошелёк Margy ID. Комиссия ${(cfg.withdrawFeeBps / 100).toFixed(0)}%.</p>
+    <p class="fine" style="margin-top:0">Фишки сгорают, коины зачисляются в кошелёк Margy ID. Комиссия сейчас <b>${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}%</b> и меняется каждый час (случайно 2–10%). Следующее обновление: <b>${next}</b>. Ставка фиксируется в момент создания заявки.</p>
     <label class="field"><span>Сколько фишек</span><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${cfg.minWithdraw}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}"></label>
-    <div class="amount-preview"><span>Комиссия</span><b id="withdraw-fee">0</b></div>
+    <div class="amount-preview"><span>Комиссия сейчас</span><b id="withdraw-fee">0</b></div>
     <div class="amount-preview"><span>Получишь</span><b id="withdraw-net">0</b></div>
     <button class="btn btn-primary" id="withdraw-go">Вывести</button>
     <p class="sheet-note">Если в банке казино не хватает коинов, заявка встанет в очередь и выплатится автоматически. Фишки блокируются до выплаты.</p>`
@@ -997,12 +1346,22 @@ function withdrawSheet() {
     const button = $("#withdraw-go");
     button.disabled = true;
     try {
+      const fresh = await api("/api/state");
+      const freshCfg = fresh.config || {};
+      if (freshCfg.withdrawFeeBps !== cfg.withdrawFeeBps || freshCfg.withdrawFeeRefreshAt !== cfg.withdrawFeeRefreshAt) {
+        apply(fresh);
+        await withdrawSheet();
+        toast(`Комиссия обновилась: ${((freshCfg.withdrawFeeBps || 0) / 100).toFixed(0)}%. Проверь сумму.`);
+        return;
+      }
+      apply(fresh);
       const data = await api("/api/wallet/withdraw", { amount, idem: crypto.randomUUID() });
       apply(data);
       closeSheet();
       const wd = (data.withdrawals || [])[0];
       toast(wd && wd.status === "queued" ? `Заявка в очереди, позиция #${data.queuePosition || 1}` : `Выведено ${fmt(wd ? wd.coins : amount)} M`);
     } catch (error) {
+      try { apply(await api("/api/state")); } catch {}
       toast(error.message);
       button.disabled = false;
     }
@@ -1049,15 +1408,41 @@ function renderHistory() {
   }
 }
 
-function renderFair() {
+function renderProfile() {
   if (!S.data) return;
   const user = S.data.user;
-  $("#client-seed").value = user.clientSeed || "";
   $("#profile-name").textContent = user.nickname || "Игрок";
   $("#profile-handle").textContent = user.handle ? `@${user.handle}` : "";
+  $("#profile-chips").textContent = fmt(S.data.chips);
+  $("#profile-coins").textContent = fmt(S.data.coins);
   const avatar = $("#profile-avatar");
   const avatarUrl = /^https?:\/\//.test(user.avatar || "") ? escapeAttr(user.avatar) : "";
   avatar.innerHTML = avatarUrl ? `<img src="${avatarUrl}" alt="">` : `<svg><use href="#i-user"/></svg>`;
+  const avatarImg = $("img", avatar);
+  if (avatarImg) avatarImg.addEventListener("error", () => { avatar.innerHTML = `<svg><use href="#i-user"/></svg>`; });
+  const badges = Array.isArray(user.badges) ? user.badges : [];
+  $("#profile-badges-box").hidden = badges.length === 0;
+  const badgeList = $("#profile-badges");
+  badgeList.innerHTML = badges.map((badge) => {
+    const title = escapeHtml(badge.title || badge.id || "");
+    const attr = escapeAttr(badge.title || badge.id || "");
+    const colour = /^[0-9a-fA-F]{6}$/.test(String(badge.colour || "").replace(/^#/, "")) ? `#${String(badge.colour).replace(/^#/, "")}` : "";
+    const image = badge.image ? badgeImage(badge.image) : "";
+    return `<span class="profile-badge-chip" title="${attr}"><span class="profile-badge-icon"${colour ? ` style="--badge-color:${colour}"` : ""}><i></i>${image ? `<img src="${escapeAttr(image)}" alt="" loading="lazy">` : ""}</span><span class="profile-badge-name">${title}</span></span>`;
+  }).join("");
+  $$(".profile-badge-icon img", badgeList).forEach((img) => img.addEventListener("error", () => img.remove()));
+}
+
+function badgeImage(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://margy.narez.xyz/icon/${encodeURIComponent(raw)}`;
+}
+
+function renderFair() {
+  if (!S.data) return;
+  $("#client-seed").value = S.data.user.clientSeed || "";
   const last = (S.data.rounds || []).find((r) => r.status === "settled" && r.serverSeed);
   const box = $("#fair-last");
   if (!last) {
@@ -1091,22 +1476,6 @@ function renderFair() {
     } catch (error) {
       out.textContent = `Ошибка проверки: ${error.message}`;
     }
-  };
-  $("#self-exclude").onclick = async () => {
-    if (!confirm("Заблокировать игру на 24 часа?")) return;
-    try {
-      const data = await api("/api/self-exclude", { days: 1 });
-      apply(data);
-      toast("Самоисключение включено на 24 часа");
-    } catch (error) {
-      toast(error.message);
-    }
-  };
-  $("#logout").onclick = async () => {
-    try {
-      await api("/api/logout", {});
-    } catch {}
-    location.reload();
   };
 }
 
@@ -1244,6 +1613,24 @@ $("#mock-login").addEventListener("click", async () => {
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#open-fair").addEventListener("click", () => setTab("fair"));
+$("#fair-back").addEventListener("click", () => setTab("profile"));
+$("#self-exclude").addEventListener("click", async () => {
+  if (!confirm("Заблокировать игру на 24 часа?")) return;
+  try {
+    const data = await api("/api/self-exclude", { days: 1 });
+    apply(data);
+    toast("Самоисключение включено на 24 часа");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+$("#logout").addEventListener("click", async () => {
+  try {
+    await api("/api/logout", {});
+  } catch {}
+  location.reload();
+});
 $("#game-back").addEventListener("click", closeGame);
 $("#hero-deposit").addEventListener("click", () => {
   setTab("wallet");

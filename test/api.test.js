@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const schemaPath = path.join(here, "..", "schema.sql");
 
 async function setup(overrides = {}) {
-  const ctx = createEnv({ schemaPath, overrides });
+  const ctx = createEnv({ schemaPath, overrides: { WITHDRAW_FEE_BPS: "100", ...overrides } });
   const alice = new Client(undefined, ctx.env);
   const bob = new Client(undefined, ctx.env);
   const login = await alice.get("/api/mock/login?user=alice");
@@ -145,6 +145,23 @@ test("withdrawal pays the fee and credits coins", async () => {
   const state = await alice.get("/api/state");
   assert.equal(state.data.budget.pending, 0);
   assert.ok(state.data.budget.reserve >= 0);
+  close();
+});
+
+test("hourly withdrawal fee is randomized between 2% and 10%", async () => {
+  const { alice, close } = await setup({ WITHDRAW_FEE_BPS: undefined });
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "dyn-dep" });
+  const before = await alice.get("/api/state");
+  const bps = before.data.config.withdrawFeeBps;
+  assert.ok(bps >= 200 && bps <= 1000 && bps % 100 === 0, `fee ${bps}`);
+  const now = Math.floor(Date.now() / 1000);
+  assert.ok(before.data.config.withdrawFeeRefreshAt > now);
+  assert.ok(before.data.config.withdrawFeeRefreshAt <= now + 3600);
+  const result = await alice.post("/api/wallet/withdraw", { amount: 500, idem: "dyn-wd" });
+  assert.equal(result.status, 200);
+  const expectedFee = Math.floor((500 * bps) / 10000);
+  assert.equal(result.data.withdrawals[0].fee, expectedFee);
+  assert.equal(result.data.withdrawals[0].coins, 500 - expectedFee);
   close();
 });
 

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
   handle TEXT DEFAULT '',
   nickname TEXT DEFAULT '',
   avatar TEXT DEFAULT '',
+  badges_json TEXT DEFAULT '[]',
   coins INTEGER DEFAULT 0,
   coins_at INTEGER DEFAULT 0,
   access_token TEXT DEFAULT '',

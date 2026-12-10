@@ -27,7 +27,7 @@ function keyBytes(env) {
 
 export async function encryptToken(env, token) {
   const key = keyBytes(env);
-  if (!key) return "plain:" + token;
+  if (!key) throw new Error("TOKEN_KEY is not configured");
   const cryptoKey = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, encoder.encode(token));
@@ -36,7 +36,7 @@ export async function encryptToken(env, token) {
 
 export async function decryptToken(env, blob) {
   if (!blob) return "";
-  if (blob.startsWith("plain:")) return blob.slice(6);
+  if (blob.startsWith("plain:")) return "";
   const key = keyBytes(env);
   if (!key) return "";
   const parts = blob.split(":");

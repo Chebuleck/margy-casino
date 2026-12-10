@@ -9,6 +9,7 @@ import {
   randomId,
 } from "./crypto.js";
 import { floatStream, randomHex, sha256Hex } from "./fair.js";
+import { feeRefreshAt, hourlyWithdrawFeeBps } from "./fees.js";
 
 const SEC = 1000;
 const SESSION_TTL = 30 * 24 * 3600;
@@ -28,14 +29,14 @@ function num(value, fallback) {
 
 function config(env) {
   return {
-    appName: env.APP_NAME || "Margy Casino",
+    appName: env.APP_NAME || "Слоты 67",
     minBet: num(env.MIN_BET, 5),
     maxBet: num(env.MAX_BET, 100),
     dailyWager: num(env.DAILY_WAGER, 5000),
     maxWin: num(env.MAX_WIN, 2000),
     minDeposit: num(env.MIN_DEPOSIT, 50),
     minWithdraw: num(env.MIN_WITHDRAW, 50),
-    withdrawFeeBps: num(env.WITHDRAW_FEE_BPS, 100),
+    withdrawFeeBps: env.WITHDRAW_FEE_BPS === undefined ? null : num(env.WITHDRAW_FEE_BPS, 100),
     mock: env.MOCK_MARGY === "1",
   };
 }
@@ -512,17 +513,19 @@ async function upsertUser(env, info, accessToken, scope, mock = false) {
   let row = await q.one(db, "SELECT * FROM users WHERE margy_uid = ?", uid);
   const t = nowSec();
   const encrypted = accessToken ? await encryptToken(env, accessToken) : "";
+  const badgesJson = parsed.badges.length ? JSON.stringify(parsed.badges) : "";
   if (!row) {
     const id = randomId();
     await q.run(
       db,
-      `INSERT INTO users (id, margy_uid, handle, nickname, avatar, access_token, scope, client_seed, mock, created_at, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (id, margy_uid, handle, nickname, avatar, badges_json, access_token, scope, client_seed, mock, created_at, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       uid,
       parsed.handle,
       parsed.nickname || parsed.handle || "Игрок",
       parsed.avatar,
+      badgesJson,
       encrypted,
       scope || "",
       randomHex(8),
@@ -534,11 +537,13 @@ async function upsertUser(env, info, accessToken, scope, mock = false) {
   } else {
     await q.run(
       db,
-      `UPDATE users SET handle = ?, nickname = ?, avatar = ?, access_token = CASE WHEN ? = '' THEN access_token ELSE ? END,
-       scope = ?, mock = ?, last_seen = ? WHERE id = ?`,
+      `UPDATE users SET handle = ?, nickname = ?, avatar = ?, badges_json = CASE WHEN ? = '' THEN badges_json ELSE ? END,
+       access_token = CASE WHEN ? = '' THEN access_token ELSE ? END, scope = ?, mock = ?, last_seen = ? WHERE id = ?`,
       parsed.handle || row.handle,
       parsed.nickname || row.nickname,
       parsed.avatar || row.avatar,
+      badgesJson,
+      badgesJson,
       encrypted,
       encrypted,
       scope || row.scope,
@@ -556,6 +561,8 @@ async function statePayload(env, user, extra = {}) {
   await ensureWallet(env, user.id);
   await settleStaleCrash(env, user.id);
   const cfg = config(env);
+  const feeNow = nowSec();
+  const feeBps = cfg.withdrawFeeBps ?? (await hourlyWithdrawFeeBps(env.TOKEN_KEY, feeNow));
   const fresh = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", user.id);
   const coins = await syncCoins(env, fresh, false);
   const wallet = await q.one(env.DB, "SELECT * FROM wallets WHERE user_id = ?", fresh.id);
@@ -578,6 +585,11 @@ async function statePayload(env, user, extra = {}) {
         withdrawals.find((w) => w.status === "queued").created_at
       )).n
     : 0;
+  let badges = [];
+  try {
+    const stored = JSON.parse(fresh.badges_json || "[]");
+    if (Array.isArray(stored)) badges = stored.slice(0, 100);
+  } catch {}
 
   return {
     ok: true,
@@ -589,7 +601,8 @@ async function statePayload(env, user, extra = {}) {
       maxWin: cfg.maxWin,
       minDeposit: cfg.minDeposit,
       minWithdraw: cfg.minWithdraw,
-      withdrawFeeBps: cfg.withdrawFeeBps,
+      withdrawFeeBps: feeBps,
+      withdrawFeeRefreshAt: feeRefreshAt(feeNow),
       mock: cfg.mock,
     },
     user: {
@@ -597,6 +610,7 @@ async function statePayload(env, user, extra = {}) {
       nickname: fresh.nickname,
       handle: fresh.handle,
       avatar: fresh.avatar,
+      badges,
       clientSeed: fresh.client_seed,
       selfExcludeUntil: fresh.self_exclude_until,
     },
@@ -690,7 +704,8 @@ async function handleWithdraw(env, user, body) {
     if (existing.user_id !== user.id) throw new HttpError("Чужой ключ", 409);
     return statePayload(env, user, { withdrawal: existing });
   }
-  const fee = Math.floor((amount * cfg.withdrawFeeBps) / 10000);
+  const feeBps = cfg.withdrawFeeBps ?? (await hourlyWithdrawFeeBps(env.TOKEN_KEY));
+  const fee = Math.floor((amount * feeBps) / 10000);
   const coins = amount - fee;
   const id = randomId();
   const debit = await q.run(
@@ -1142,7 +1157,7 @@ async function handleAuthStart(env, request) {
   target.searchParams.set("oauth", "1");
   target.searchParams.set("client_id", env.MARGY_CLIENT_ID || "");
   target.searchParams.set("redirect_uri", base + "/auth/callback");
-  target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok coins:grant coins:spend");
+  target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:grant coins:spend");
   target.searchParams.set("state", state);
   return redirect(target.toString(), {
     "Set-Cookie": cookie("mc_state", state, { maxAge: 600, path: "/auth", secure: url.protocol === "https:" }),
