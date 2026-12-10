@@ -199,6 +199,20 @@ test("daily wager limit blocks further bets", async () => {
   close();
 });
 
+test("wallet mutations are rate limited", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "rl-dep" });
+  const statuses = [];
+  for (let i = 0; i < 70; i++) {
+    const res = await alice.post("/api/wallet/withdraw", { amount: 1, idem: `rl-${i}` });
+    statuses.push(res.status);
+    if (res.status === 429) break;
+  }
+  assert.ok(statuses.includes(400));
+  assert.equal(statuses[statuses.length - 1], 429);
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);

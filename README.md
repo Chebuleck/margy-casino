@@ -49,7 +49,7 @@ TOKEN_KEY=<32 байта base64>
 npm test
 ```
 
-24 теста: математика игр (RTP, распределения), честность (HMAC-поток), шифрование токенов, почасовая комиссия вывода 2–10%, API (вход, депозит, идемпотентность, все игры, комиссия вывода, очередь, лимиты, 401) и парсинг профиля Margy ID.
+25 тестов: математика игр (RTP, распределения), честность (HMAC-поток), шифрование токенов, почасовая комиссия вывода 2–10%, API (вход, депозит, идемпотентность, все игры, комиссия вывода, очередь, лимиты, rate-limit, 401) и парсинг профиля Margy ID.
 
 ## Деплой
 
@@ -86,6 +86,23 @@ npx wrangler deploy
 6. В Margy ID создать приложение с redirect URI `https://<worker>/auth/callback` и скоупами `profile tiktok rewards coins:grant coins:spend`. Выдать приложению бюджет коинов.
 
 GitHub Actions: `CI` гоняет тесты на push и PR, `Deploy` запускается вручную и требует секреты `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`.
+
+## Android
+
+В `android/` лежит Kotlin-оболочка для Margy Store: WebView открывает прод-сайт, OAuth Margy ID остаётся внутри приложения, внешние ссылки уходят в браузер.
+
+Сборка из исходников (нужны JDK 17 и Android SDK с platform 35):
+
+```bash
+cd android
+sh build.sh
+```
+
+Без ключа подписи получится `build/sloty67-1.0-unsigned.apk`. Для подписанного релиза задай свой keystore вне git:
+
+```bash
+KEYSTORE=/path/to/release.jks KEYSTORE_PASS=... KEY_PASS=... KEY_ALIAS=sloty67 sh build.sh
+```
 
 ## Переменные
 
@@ -125,6 +142,7 @@ src/fair.js       HMAC-поток и хеши
 src/margy.js      клиент Margy ID
 src/crypto.js     AES-GCM, cookie, id
 public/           SPA: index.html, style.css, app.js
+android/          Kotlin WebView-приложение для Margy Store
 schema.sql        таблицы D1
 local/env.mjs     D1-шим и тестовый клиент
 test/             unit и API тесты

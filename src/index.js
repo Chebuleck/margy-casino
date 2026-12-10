@@ -130,6 +130,25 @@ async function requireUser(request, env) {
   return user;
 }
 
+function clientIp(request) {
+  const forwarded = (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
+  return request.headers.get("CF-Connecting-IP")?.trim() || forwarded || "unknown";
+}
+
+async function enforceRate(env, key, limit, windowSec = 60) {
+  const now = nowSec();
+  const bucket = Math.floor(now / windowSec);
+  const row = await q.one(
+    env.DB,
+    "INSERT INTO rate_hits (bucket_key, hits, reset_at) VALUES (?, 1, ?) ON CONFLICT(bucket_key) DO UPDATE SET hits = hits + 1 RETURNING hits",
+    `${key}:${bucket}`,
+    (bucket + 1) * windowSec
+  );
+  if ((row?.hits || 0) > limit) {
+    throw new HttpError("Слишком много запросов. Подожди минуту.", 429, "rate_limited");
+  }
+}
+
 async function ensureWallet(env, userId) {
   await q.run(
     env.DB,
@@ -492,15 +511,13 @@ async function processQueue(env) {
         env.DB.prepare("UPDATE app SET budget_local = budget_local - ? WHERE id = 1").bind(row.coins),
       ]);
     } catch (error) {
-      const retry = !error.status || error.status >= 500 || error.status === 409 || error.code === "network";
       await q.run(
         env.DB,
-        "UPDATE withdrawals SET status = ?, error = ? WHERE id = ?",
-        retry ? "queued" : "review",
+        "UPDATE withdrawals SET status = 'review', error = ? WHERE id = ?",
         String(error.message || error).slice(0, 200),
         row.id
       );
-      if (retry) return;
+      return;
     }
   }
 }
@@ -1217,21 +1234,45 @@ async function route(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (path === "/auth/start") return handleAuthStart(env, request);
-  if (path === "/auth/callback") return handleAuthCallback(env, request);
+  if (path === "/auth/start") {
+    await enforceRate(env, `auth-start:${clientIp(request)}`, 20);
+    return handleAuthStart(env, request);
+  }
+  if (path === "/auth/callback") {
+    await enforceRate(env, `auth-callback:${clientIp(request)}`, 60);
+    return handleAuthCallback(env, request);
+  }
   if (path === "/auth/logout") return handleAuthLogout(env, request);
-  if (path === "/api/mock/login") return handleMockLogin(env, request);
+  if (path === "/api/mock/login") {
+    await enforceRate(env, `mock-login:${clientIp(request)}`, 60);
+    return handleMockLogin(env, request);
+  }
 
   if (path === "/api/health") return json({ ok: true, mock: config(env).mock });
 
   if (path.startsWith("/api/")) {
     if (!sameOrigin(request)) return json({ error: "Запрос с чужого источника" }, 403);
+    await enforceRate(env, `api-ip:${clientIp(request)}`, 900);
     let user;
     try {
       user = await requireUser(request, env);
     } catch (error) {
       if (error.code === "login_required") return authError(env);
       throw error;
+    }
+    if (path === "/api/games/crash/status") {
+      await enforceRate(env, `api-user:${user.id}:read`, 1500);
+    } else if (
+      path === "/api/wallet/deposit" ||
+      path === "/api/wallet/withdraw" ||
+      path === "/api/wallet/cancel" ||
+      path === "/api/wallet/faucet"
+    ) {
+      await enforceRate(env, `api-user:${user.id}:wallet`, 60);
+    } else if (request.method === "POST") {
+      await enforceRate(env, `api-user:${user.id}:mutate`, 300);
+    } else {
+      await enforceRate(env, `api-user:${user.id}:read`, 900);
     }
     await syncBudget(env);
     const method = request.method;
@@ -1283,6 +1324,7 @@ export default {
       await settleStaleCrash(env);
       await processQueue(env);
       await q.run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", nowSec());
+      await q.run(env.DB, "DELETE FROM rate_hits WHERE reset_at < ?", nowSec());
     } catch (error) {
       console.error("cron:", error);
     }

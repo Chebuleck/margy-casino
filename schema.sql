@@ -99,6 +99,13 @@ CREATE TABLE IF NOT EXISTS app (
 );
 INSERT OR IGNORE INTO app (id, budget_local) VALUES (1, 0);
 
+CREATE TABLE IF NOT EXISTS rate_hits (
+  bucket_key TEXT PRIMARY KEY,
+  hits INTEGER NOT NULL DEFAULT 0,
+  reset_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_hits_reset ON rate_hits(reset_at);
+
 CREATE TABLE IF NOT EXISTS limits (
   user_id TEXT NOT NULL,
   day TEXT NOT NULL,
