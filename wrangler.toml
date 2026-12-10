@@ -17,9 +17,14 @@ MIN_BET = "5"
 MAX_BET = "100"
 DAILY_WAGER = "5000"
 MAX_WIN = "2000"
-MIN_BUDGET = "2000"
+MIN_DEPOSIT = "50"
+MIN_WITHDRAW = "50"
+WITHDRAW_FEE_BPS = "100"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "margy-casino"
 database_id = "00000000-0000-0000-0000-000000000000"
+
+[triggers]
+crons = ["*/2 * * * *"]

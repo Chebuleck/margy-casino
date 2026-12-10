@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1510">
+<title>Margy Casino</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-dice" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2.5 3.5A1.5 1.5 0 1 0 7.5 9.5 1.5 1.5 0 0 0 7.5 6.5zm9 0a1.5 1.5 0 1 0 .1 3 1.5 1.5 0 0 0-.1-3zM12 10.5a1.5 1.5 0 1 0 .1 3 1.5 1.5 0 0 0-.1-3zm-4.5 4a1.5 1.5 0 1 0 .1 3 1.5 1.5 0 0 0-.1-3zm9 0a1.5 1.5 0 1 0 .1 3 1.5 1.5 0 0 0-.1-3z"/></symbol>
+<symbol id="i-crash" viewBox="0 0 24 24"><path d="M3 18l5-6 4 3 4-7 5 5v5H3z"/><path d="M3 18l5-6 4 3 4-7 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-bomb" viewBox="0 0 24 24"><path d="M10 4h4v2h-4z"/><path d="M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 7l2-2m-1 4l3-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-slots" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="1.4"/><circle cx="5.8" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.2" cy="12" r="1"/></symbol>
+<symbol id="i-roulette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5v5M20.5 12h-5M12 20.5v-5M3.5 12h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+<symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 12h4v4h-4a2 2 0 0 1 0-4z"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 12l2.4 2.4 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+</svg>
+
+<div id="toast" class="toast" aria-live="polite"></div>
+
+<section id="login" class="login" hidden>
+  <div class="login-glow"></div>
+  <div class="login-mark">
+    <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M22 50a13 13 0 0 1-2-25.8A19 19 0 0 1 55 17a15 15 0 0 1 19 14.4A11 11 0 0 1 72 50H22z" fill="currentColor"/><rect x="35" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/><rect x="47" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/></svg>
+  </div>
+  <h1>Margy Casino</h1>
+  <p class="login-sub">Фишки, столы и прозрачная математика. Вход через Margy ID, коины остаются в твоём кошельке.</p>
+  <a class="btn btn-primary btn-lg" id="margy-login" href="/auth/start">Войти через Margy ID</a>
+  <div id="mock-box" class="mock-box" hidden>
+    <div class="mock-title">Демо-режим</div>
+    <div class="mock-row">
+      <input id="mock-name" class="input" value="tester" maxlength="24" autocomplete="off">
+      <button class="btn btn-tonal" id="mock-login">Войти</button>
+    </div>
+    <p class="fine">Тестовый режим без Margy ID. Коины ненастоящие.</p>
+  </div>
+  <p class="fine">18+. Виртуальные коины, не деньги. Играй ответственно.</p>
+</section>
+
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M22 50a13 13 0 0 1-2-25.8A19 19 0 0 1 55 17a15 15 0 0 1 19 14.4A11 11 0 0 1 72 50H22z" fill="currentColor"/><rect x="35" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/><rect x="47" y="26" width="5" height="12" rx="2.5" fill="#0d1510"/></svg>
+      <span>Margy Casino</span>
+    </div>
+    <div class="balances">
+      <button class="balance chips" id="chips-pill" title="Фишки в казино"><span class="dot chip-dot"></span><span id="chips-value">0</span></button>
+      <button class="balance coins" id="coins-pill" title="Коины в кошельке Margy"><span class="dot coin-dot">M</span><span id="coins-value">0</span></button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="tab" id="tab-games">
+      <div class="hero-card">
+        <div>
+          <div class="eyebrow">Твой баланс</div>
+          <div class="hero-value"><span id="hero-chips">0</span><span class="hero-unit">фишек</span></div>
+          <div class="hero-sub"><span id="hero-coins">0</span> M в кошельке</div>
+        </div>
+        <button class="btn btn-tonal" id="hero-deposit">Пополнить</button>
+      </div>
+      <h2 class="section-title">Столы</h2>
+      <div class="game-grid" id="game-grid"></div>
+      <div class="daily-card" id="daily-card"></div>
+    </section>
+
+    <section class="tab" id="tab-wallet" hidden>
+      <h2 class="section-title">Кошелёк</h2>
+      <div class="wallet-cards">
+        <div class="wallet-card coins-card">
+          <div class="wallet-label">Margy ID</div>
+          <div class="wallet-value"><span id="wallet-coins">0</span><span class="unit">M</span></div>
+          <div class="wallet-note">коины в кошельке</div>
+        </div>
+        <div class="wallet-card chips-card">
+          <div class="wallet-label">Казино</div>
+          <div class="wallet-value"><span id="wallet-chips">0</span><span class="unit">фишек</span></div>
+          <div class="wallet-note">1 фишка = 1 коин</div>
+        </div>
+      </div>
+      <div class="action-row">
+        <button class="btn btn-primary" id="open-deposit">Пополнить</button>
+        <button class="btn btn-outline" id="open-withdraw">Вывести</button>
+      </div>
+      <div id="queue-box" class="queue-box" hidden></div>
+      <h2 class="section-title">Лимиты</h2>
+      <div class="limit-card" id="limit-card"></div>
+      <div id="mock-tools" class="mock-tools" hidden>
+        <button class="btn btn-tonal" id="faucet">Демо: +1000 коинов</button>
+      </div>
+    </section>
+
+    <section class="tab" id="tab-history" hidden>
+      <h2 class="section-title">Последние ставки</h2>
+      <div id="history-list" class="list"></div>
+      <h2 class="section-title">Выводы</h2>
+      <div id="withdraw-list" class="list"></div>
+    </section>
+
+    <section class="tab" id="tab-fair" hidden>
+      <h2 class="section-title">Честная игра</h2>
+      <div class="fair-card">
+        <p>Каждый раунд считается из серверного и клиентского зерна. Серверный seed показывается после расчёта, хеш — до него.</p>
+        <label class="field">
+          <span>Клиентский seed</span>
+          <input id="client-seed" class="input" maxlength="64" autocomplete="off">
+        </label>
+        <button class="btn btn-tonal" id="save-seed">Сохранить seed</button>
+      </div>
+      <div id="fair-last" class="fair-card"></div>
+      <div class="fair-card">
+        <div class="fair-title">Проверить раунд</div>
+        <p class="fine">Выбери последний расчёт и сверь результат в браузере.</p>
+        <button class="btn btn-outline" id="verify-last">Пересчитать последний раунд</button>
+        <div id="verify-out" class="verify-out"></div>
+      </div>
+      <div class="fair-card">
+        <div class="fair-title">Профиль</div>
+        <div class="profile-row">
+          <div class="avatar" id="profile-avatar"></div>
+          <div>
+            <div class="profile-name" id="profile-name"></div>
+            <div class="profile-handle" id="profile-handle"></div>
+          </div>
+        </div>
+        <button class="btn btn-outline" id="self-exclude">Самоисключение на 24 часа</button>
+        <button class="btn btn-danger" id="logout">Выйти</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottomnav">
+    <button class="navbtn active" data-tab="games"><svg><use href="#i-slots"/></svg><span>Играть</span></button>
+    <button class="navbtn" data-tab="wallet"><svg><use href="#i-wallet"/></svg><span>Кошелёк</span></button>
+    <button class="navbtn" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button>
+    <button class="navbtn" data-tab="fair"><svg><use href="#i-shield"/></svg><span>Честность</span></button>
+  </nav>
+</div>
+
+<section id="game" class="game-screen" hidden>
+  <header class="gamebar">
+    <button class="iconbtn" id="game-back"><svg><use href="#i-back"/></svg></button>
+    <div class="game-title" id="game-title"></div>
+    <div class="game-balance"><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
+  </header>
+  <div id="game-body" class="game-body"></div>
+</section>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-handle"></div>
+    <h3 id="sheet-title"></h3>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

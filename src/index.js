@@ -1207,7 +1207,7 @@ async function route(request, env) {
   if (path === "/auth/logout") return handleAuthLogout(env, request);
   if (path === "/api/mock/login") return handleMockLogin(env, request);
 
-  if (path === "/api/health") return json({ ok: true });
+  if (path === "/api/health") return json({ ok: true, mock: config(env).mock });
 
   if (path.startsWith("/api/")) {
     if (!sameOrigin(request)) return json({ error: "Запрос с чужого источника" }, 403);
