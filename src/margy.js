@@ -104,6 +104,42 @@ function collectRewards(value, out) {
   }
 }
 
+function normalizeCosmetic(raw) {
+  const base = normalizeBadge(raw);
+  if (!base) return null;
+  if (typeof raw !== "object") return { ...base, family: "", url: "" };
+  const family = String(raw.family ?? raw.font_family ?? raw.fontFamily ?? raw.css_family ?? "").trim();
+  const url = String(raw.url ?? raw.src ?? raw.file ?? raw.href ?? raw.font_url ?? raw.fontUrl ?? "").trim();
+  return { ...base, family, url };
+}
+
+function collectCosmetics(value, out) {
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    const cosmetic = normalizeCosmetic(item);
+    if (cosmetic) out.push(cosmetic);
+  }
+}
+
+function parseCosmetic(info, src, tiktok, accounts, kind) {
+  const found = [];
+  for (const obj of [src, info, tiktok, ...accounts]) {
+    if (obj && typeof obj === "object") collectCosmetics(obj[kind], found);
+  }
+  for (const rewards of [src.rewards, info.rewards]) {
+    if (!rewards || typeof rewards !== "object") continue;
+    collectCosmetics(rewards[kind], found);
+    if (Array.isArray(rewards.tiktok)) {
+      for (const account of rewards.tiktok) {
+        if (account && typeof account === "object") collectCosmetics(account[kind], found);
+      }
+    }
+  }
+  if (!found.length) return null;
+  const rich = found.find((item) => (kind === "frames" ? item.image : item.url || item.family));
+  return rich || found[0];
+}
+
 function parseBadges(info, src, tiktok) {
   const found = [];
   collectBadges(src.badges, found);
@@ -155,7 +191,15 @@ export function parseUser(info) {
     tiktok.avatar,
     account.avatar_url
   );
-  return { uid, handle, nickname, avatar, badges: parseBadges(info, src, tiktok) };
+  return {
+    uid,
+    handle,
+    nickname,
+    avatar,
+    badges: parseBadges(info, src, tiktok),
+    frame: parseCosmetic(info, src, tiktok, accounts, "frames"),
+    font: parseCosmetic(info, src, tiktok, accounts, "fonts"),
+  };
 }
 
 function asInt(value, fallback = 0) {

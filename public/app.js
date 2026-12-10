@@ -104,6 +104,7 @@ function apply(data) {
   renderBalances();
   renderGameGrid();
   renderDaily();
+  renderLeaderboard();
   if (S.tab === "wallet") renderWallet();
   if (S.tab === "history") renderHistory();
   if (S.tab === "profile") renderProfile();
@@ -144,6 +145,28 @@ function renderDaily() {
     <div style="display:flex;justify-content:space-between"><span>Дневной лимит ставок</span><b>${fmt(day.wagered)} / ${fmt(day.limit)}</b></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div>Осталось ${fmt(Math.max(0, day.limit - day.wagered))} фишек на сегодня</div>`;
+}
+
+function renderLeaderboard() {
+  const box = $("#leaderboard-card");
+  if (!box || !S.data) return;
+  const rows = Array.isArray(S.data.leaderboard) ? S.data.leaderboard : [];
+  const mine = S.data.myRank ? `<div class="lb-mine">Твоё место сегодня: ${S.data.myRank}</div>` : "";
+  if (!rows.length) {
+    box.innerHTML = `<div class="lb-empty">Пока пусто — сделай первую ставку сегодня.</div>${mine}`;
+    return;
+  }
+  box.innerHTML =
+    rows
+      .map((row, index) => {
+        const name = escapeHtml(row.nickname || row.handle || "Игрок");
+        const ava = /^https?:\/\//.test(row.avatar || "")
+          ? `<img src="${escapeAttr(row.avatar)}" alt="" loading="lazy">`
+          : `<svg><use href="#i-user"/></svg>`;
+        return `<div class="lb-row${row.me ? " me" : ""}"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name">${name}<small>${fmt(row.wagered)} M оборота</small></span><b class="lb-won">+${fmt(row.won)}</b></div>`;
+      })
+      .join("") + mine;
+  $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
 
 function setTab(tab) {
@@ -1420,6 +1443,47 @@ function renderProfile() {
   avatar.innerHTML = avatarUrl ? `<img src="${avatarUrl}" alt="">` : `<svg><use href="#i-user"/></svg>`;
   const avatarImg = $("img", avatar);
   if (avatarImg) avatarImg.addEventListener("error", () => { avatar.innerHTML = `<svg><use href="#i-user"/></svg>`; });
+  const frameImg = $("#profile-frame");
+  const frameUrl = user.frame && user.frame.image ? badgeImage(user.frame.image) : "";
+  frameImg.hidden = !frameUrl;
+  if (frameUrl && frameImg.getAttribute("src") !== frameUrl) frameImg.src = frameUrl;
+  frameImg.onerror = () => { frameImg.hidden = true; };
+  const nickEl = $("#profile-name");
+  nickEl.style.fontFamily = "";
+  const oldFontStyle = document.getElementById("margy-font-style");
+  if (oldFontStyle) oldFontStyle.remove();
+  const userFont = user.font || null;
+  if (userFont) {
+    const fontUrl = String(userFont.url || "").trim();
+    const fontFamily = String(userFont.family || "").trim();
+    if (fontUrl && /^https?:\/\//i.test(fontUrl) && /\.(woff2|woff|ttf|otf)(\?|$)/i.test(fontUrl)) {
+      const styleEl = document.createElement("style");
+      styleEl.id = "margy-font-style";
+      const format = fontUrl.includes(".woff2") ? "woff2" : fontUrl.includes(".woff") ? "woff" : fontUrl.includes(".otf") ? "opentype" : "truetype";
+      styleEl.textContent = `@font-face{font-family:'MargyNickFont';src:url('${fontUrl.replace(/'/g, "%27")}') format('${format}');font-display:swap}`;
+      document.head.appendChild(styleEl);
+      nickEl.style.fontFamily = "'MargyNickFont', system-ui, sans-serif";
+    } else if (fontFamily) {
+      nickEl.style.fontFamily = fontFamily
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) =>
+          ["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"].includes(part.toLowerCase())
+            ? part
+            : /^[\w -]+$/.test(part)
+              ? `'${part}'`
+              : part
+        )
+        .join(", ");
+    }
+  }
+  const cosmetics = $("#profile-cosmetics");
+  const cosmeticParts = [];
+  if (user.frame && user.frame.title) cosmeticParts.push(`Рамка «${user.frame.title}»`);
+  if (userFont && userFont.title) cosmeticParts.push(`Шрифт «${userFont.title}»`);
+  cosmetics.hidden = cosmeticParts.length === 0;
+  cosmetics.textContent = cosmeticParts.join(" · ");
   const badges = Array.isArray(user.badges) ? user.badges : [];
   $("#profile-badges-box").hidden = badges.length === 0;
   const badgeList = $("#profile-badges");

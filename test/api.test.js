@@ -213,6 +213,18 @@ test("wallet mutations are rate limited", async () => {
   close();
 });
 
+test("daily leaderboard includes the current user", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "lb-dep" });
+  await alice.post("/api/games/dice", { bet: 100, target: 50, direction: "over", idem: "lb-dice" });
+  const state = await alice.get("/api/state");
+  assert.ok(Array.isArray(state.data.leaderboard));
+  const me = state.data.leaderboard.find((row) => row.me);
+  assert.ok(me && me.wagered >= 100);
+  assert.equal(state.data.myRank, 1);
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);

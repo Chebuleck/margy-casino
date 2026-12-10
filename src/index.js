@@ -531,18 +531,22 @@ async function upsertUser(env, info, accessToken, scope, mock = false) {
   const t = nowSec();
   const encrypted = accessToken ? await encryptToken(env, accessToken) : "";
   const badgesJson = parsed.badges.length ? JSON.stringify(parsed.badges) : "";
+  const frameJson = parsed.frame ? JSON.stringify(parsed.frame) : "";
+  const fontJson = parsed.font ? JSON.stringify(parsed.font) : "";
   if (!row) {
     const id = randomId();
     await q.run(
       db,
-      `INSERT INTO users (id, margy_uid, handle, nickname, avatar, badges_json, access_token, scope, client_seed, mock, created_at, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (id, margy_uid, handle, nickname, avatar, badges_json, frame_json, font_json, access_token, scope, client_seed, mock, created_at, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       uid,
       parsed.handle,
       parsed.nickname || parsed.handle || "Игрок",
       parsed.avatar,
       badgesJson,
+      frameJson,
+      fontJson,
       encrypted,
       scope || "",
       randomHex(8),
@@ -555,12 +559,17 @@ async function upsertUser(env, info, accessToken, scope, mock = false) {
     await q.run(
       db,
       `UPDATE users SET handle = ?, nickname = ?, avatar = ?, badges_json = CASE WHEN ? = '' THEN badges_json ELSE ? END,
+       frame_json = CASE WHEN ? = '' THEN frame_json ELSE ? END, font_json = CASE WHEN ? = '' THEN font_json ELSE ? END,
        access_token = CASE WHEN ? = '' THEN access_token ELSE ? END, scope = ?, mock = ?, last_seen = ? WHERE id = ?`,
       parsed.handle || row.handle,
       parsed.nickname || row.nickname,
       parsed.avatar || row.avatar,
       badgesJson,
       badgesJson,
+      frameJson,
+      frameJson,
+      fontJson,
+      fontJson,
       encrypted,
       encrypted,
       scope || row.scope,
@@ -607,6 +616,35 @@ async function statePayload(env, user, extra = {}) {
     const stored = JSON.parse(fresh.badges_json || "[]");
     if (Array.isArray(stored)) badges = stored.slice(0, 100);
   } catch {}
+  const readCosmetic = (value) => {
+    try {
+      const parsedCosmetic = JSON.parse(value || "{}");
+      return parsedCosmetic && typeof parsedCosmetic === "object" && !Array.isArray(parsedCosmetic) && Object.keys(parsedCosmetic).length
+        ? parsedCosmetic
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const frame = readCosmetic(fresh.frame_json);
+  const font = readCosmetic(fresh.font_json);
+  const boardRows =
+    (await q.all(
+      env.DB,
+      "SELECT l.user_id, u.nickname, u.handle, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
+      day.day
+    )).results || [];
+  const leaderboard = boardRows.map((row) => ({
+    nickname: row.nickname,
+    handle: row.handle,
+    avatar: row.avatar,
+    wagered: row.wagered,
+    won: row.won,
+    me: row.user_id === fresh.id,
+  }));
+  const myRank = day.wagered > 0
+    ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
+    : null;
 
   return {
     ok: true,
@@ -628,6 +666,8 @@ async function statePayload(env, user, extra = {}) {
       handle: fresh.handle,
       avatar: fresh.avatar,
       badges,
+      frame,
+      font,
       clientSeed: fresh.client_seed,
       selfExcludeUntil: fresh.self_exclude_until,
     },
@@ -638,6 +678,8 @@ async function statePayload(env, user, extra = {}) {
     rounds: rounds.map(sanitizeRound),
     withdrawals,
     queuePosition,
+    leaderboard,
+    myRank,
     ...extra,
   };
 }

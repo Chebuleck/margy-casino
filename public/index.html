@@ -72,6 +72,8 @@
       <h2 class="section-title">Столы</h2>
       <div class="game-grid" id="game-grid"></div>
       <div class="daily-card" id="daily-card"></div>
+      <h2 class="section-title">Рейтинг дня</h2>
+      <div class="leaderboard-card" id="leaderboard-card"></div>
     </section>
 
     <section class="tab" id="tab-wallet" hidden>
@@ -109,11 +111,15 @@
 
     <section class="tab" id="tab-profile" hidden>
       <div class="profile-hero">
-        <div class="avatar avatar-lg" id="profile-avatar"></div>
+        <div class="avatar-wrap">
+          <div class="avatar avatar-lg" id="profile-avatar"></div>
+          <img class="avatar-frame-img" id="profile-frame" alt="" hidden>
+        </div>
         <div class="profile-meta">
           <div class="profile-name" id="profile-name"></div>
           <div class="profile-handle" id="profile-handle"></div>
           <div class="profile-badge">Margy ID</div>
+          <div class="profile-cosmetics" id="profile-cosmetics" hidden></div>
         </div>
       </div>
       <div class="profile-stats">

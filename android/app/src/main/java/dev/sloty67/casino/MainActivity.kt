@@ -6,12 +6,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private var showingOffline = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,6 +40,26 @@ class MainActivity : Activity() {
                 openExternal(url)
                 return true
             }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (url != null && isAllowed(url)) showingOffline = false
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError
+            ) {
+                if (request.isForMainFrame) showOffline(view)
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
+                if (request.isForMainFrame && errorResponse.statusCode >= 500) showOffline(view)
+            }
         }
 
         val start = intent?.data?.toString()?.takeIf { isAllowed(it) } ?: HOME_URL
@@ -61,6 +84,12 @@ class MainActivity : Activity() {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.scheme != "https") return false
         return uri.host == "casino.sloty67.workers.dev" || uri.host == "id.narez.xyz"
+    }
+
+    private fun showOffline(view: WebView) {
+        if (showingOffline) return
+        showingOffline = true
+        view.loadUrl("file:///android_asset/offline.html")
     }
 
     private fun openExternal(url: String) {

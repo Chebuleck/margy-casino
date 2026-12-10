@@ -82,3 +82,30 @@ test("reads Margy coin balance and app budget field names", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test("parses worn frame and nickname font from rewards", () => {
+  const user = parseUser({
+    uid: "9",
+    username: "player",
+    rewards: {
+      tiktok: [
+        {
+          badges: [],
+          frames: [
+            { id: "hidden_frame", title: "Скрытая", image: "no.png", shown: false },
+            { id: "gold", title: "Золотая рамка", image: "gold.png", shown: true },
+          ],
+          fonts: [
+            { id: "font1", title: "Неон", family: "Rubik Neon", shown: true },
+            { id: "font2", title: "Ломаный", url: "https://cdn.example/bad.woff2", shown: false },
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(user.frame.id, "gold");
+  assert.equal(user.frame.image, "gold.png");
+  assert.equal(user.font.id, "font1");
+  assert.equal(user.font.family, "Rubik Neon");
+  assert.deepEqual(user.badges, []);
+});
