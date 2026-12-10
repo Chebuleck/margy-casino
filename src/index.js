@@ -1,0 +1,1275 @@
+import * as M from "./margy.js";
+import * as G from "./games.js";
+import {
+  decryptToken,
+  encryptToken,
+  clearCookie,
+  cookie,
+  parseCookies,
+  randomId,
+} from "./crypto.js";
+import { floatStream, randomHex, sha256Hex } from "./fair.js";
+
+const SEC = 1000;
+const SESSION_TTL = 30 * 24 * 3600;
+
+class HttpError extends Error {
+  constructor(message, status = 400, code = "bad_request") {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function num(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function config(env) {
+  return {
+    appName: env.APP_NAME || "Margy Casino",
+    minBet: num(env.MIN_BET, 5),
+    maxBet: num(env.MAX_BET, 100),
+    dailyWager: num(env.DAILY_WAGER, 5000),
+    maxWin: num(env.MAX_WIN, 2000),
+    minDeposit: num(env.MIN_DEPOSIT, 50),
+    minWithdraw: num(env.MIN_WITHDRAW, 50),
+    withdrawFeeBps: num(env.WITHDRAW_FEE_BPS, 100),
+    mock: env.MOCK_MARGY === "1",
+  };
+}
+
+const nowSec = () => Math.floor(Date.now() / 1000);
+const nowMs = () => Date.now();
+
+function dayKey() {
+  return new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function readJson(request) {
+  const type = request.headers.get("Content-Type") || "";
+  if (!type.includes("application/json")) throw new HttpError("Нужен JSON", 415, "content_type");
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object") throw new HttpError("Некорректное тело запроса", 400);
+  return body;
+}
+
+function sameOrigin(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  try {
+    return origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+const q = {
+  one: (db, sql, ...args) => db.prepare(sql).bind(...args).first(),
+  all: (db, sql, ...args) => db.prepare(sql).bind(...args).all(),
+  run: (db, sql, ...args) => db.prepare(sql).bind(...args).run(),
+};
+
+async function loadUser(request, env) {
+  const cookies = parseCookies(request);
+  const token = cookies.mc_session;
+  if (!token) return null;
+  const hash = await sha256Hex(token);
+  const row = await q.one(
+    env.DB,
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`,
+    hash,
+    nowSec()
+  );
+  return row || null;
+}
+
+async function makeSession(env, userId) {
+  const token = randomHex(24);
+  const hash = await sha256Hex(token);
+  const t = nowSec();
+  await q.run(
+    env.DB,
+    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    hash,
+    userId,
+    t,
+    t + SESSION_TTL
+  );
+  return token;
+}
+
+function authError(env) {
+  return json(
+    {
+      error: "login_required",
+      message: "Войдите через Margy ID",
+      loginUrl: "/auth/start",
+      mock: config(env).mock,
+    },
+    401
+  );
+}
+
+async function requireUser(request, env) {
+  const user = await loadUser(request, env);
+  if (!user) throw new HttpError("login_required", 401, "login_required");
+  return user;
+}
+
+async function ensureWallet(env, userId) {
+  await q.run(
+    env.DB,
+    "INSERT INTO wallets (user_id, chips, updated_at) VALUES (?, 0, ?) ON CONFLICT(user_id) DO NOTHING",
+    userId,
+    nowSec()
+  );
+}
+
+async function appRow(env) {
+  return q.one(env.DB, "SELECT * FROM app WHERE id = 1");
+}
+
+async function reserveState(env) {
+  const db = env.DB;
+  const app = (await appRow(env)) || { budget_local: 0 };
+  const chips = (await q.one(db, "SELECT COALESCE(SUM(chips), 0) AS total FROM wallets")).total || 0;
+  const pending =
+    (await q.one(
+      db,
+      "SELECT COALESCE(SUM(coins), 0) AS total FROM withdrawals WHERE status IN ('queued', 'processing')"
+    )).total || 0;
+  const exposure =
+    (await q.one(
+      db,
+      "SELECT COALESCE(SUM(max_payout), 0) AS total FROM rounds WHERE status IN ('running', 'settling')"
+    )).total || 0;
+  const obligations = chips + pending;
+  const reserve = app.budget_local - obligations;
+  return {
+    budget: app.budget_local,
+    chips,
+    pending,
+    obligations,
+    exposure,
+    reserve,
+    available: reserve - exposure,
+  };
+}
+
+async function syncBudget(env, force = false) {
+  const cfg = config(env);
+  const app = await appRow(env);
+  if (cfg.mock) {
+    if (!app || app.budget_at === 0) {
+      await q.run(env.DB, "UPDATE app SET budget_local = ?, budget_at = ? WHERE id = 1", 100000, nowSec());
+    }
+    return;
+  }
+  if (!env.MARGY_CLIENT_ID || !env.MARGY_CLIENT_SECRET) return;
+  if (!force && app && app.budget_at && nowSec() - app.budget_at < 60) return;
+  try {
+    const value = await M.appBudget(env);
+    if (value !== null) {
+      await q.run(
+        env.DB,
+        "UPDATE app SET budget_local = ?, budget_cached = ?, budget_at = ? WHERE id = 1",
+        value,
+        value,
+        nowSec()
+      );
+    }
+  } catch (error) {
+    console.log("budget sync failed:", error.message);
+  }
+}
+
+async function syncCoins(env, user, force = false) {
+  if (user.mock) return user.coins || 0;
+  if (!force && user.coins_at && nowSec() - user.coins_at < 45) return user.coins || 0;
+  try {
+    const token = await decryptToken(env, user.access_token);
+    if (!token) return user.coins || 0;
+    const balance = await M.coinBalance(env, token);
+    await q.run(
+      env.DB,
+      "UPDATE users SET coins = ?, coins_at = ? WHERE id = ?",
+      balance,
+      nowSec(),
+      user.id
+    );
+    return balance;
+  } catch (error) {
+    if (error.status === 401) {
+      await q.run(env.DB, "UPDATE users SET access_token = '' WHERE id = ?", user.id);
+    }
+    return user.coins || 0;
+  }
+}
+
+async function userToken(env, user) {
+  const token = user.mock ? "" : await decryptToken(env, user.access_token);
+  if (!user.mock && !token) throw new HttpError("Сессия Margy ID истекла, войдите снова", 401, "relogin");
+  return token;
+}
+
+async function coinSpend(env, user, amount, note) {
+  if (user.mock) {
+    const res = await q.run(
+      env.DB,
+      "UPDATE users SET coins = coins - ?, coins_at = ? WHERE id = ? AND coins >= ?",
+      amount,
+      nowSec(),
+      user.id,
+      amount
+    );
+    if (!res.meta.changes) throw new HttpError("Недостаточно коинов", 400, "coins");
+    return { balance: (user.coins || 0) - amount };
+  }
+  const token = await userToken(env, user);
+  const data = await M.spendCoins(env, token, amount, note);
+  return data;
+}
+
+async function coinGrant(env, user, amount, note) {
+  if (user.mock) {
+    return { balance: (user.coins || 0) + amount };
+  }
+  const token = await userToken(env, user);
+  return M.grantCoins(env, token, amount, note);
+}
+
+async function fairFor(env, user) {
+  const db = env.DB;
+  let row = user;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const nonce = (row.nonce || 0) + 1;
+    const updated = await q.run(
+      db,
+      "UPDATE users SET nonce = ?, client_seed = CASE WHEN client_seed = '' THEN ? ELSE client_seed END WHERE id = ? AND nonce = ?",
+      nonce,
+      randomHex(8),
+      row.id,
+      row.nonce || 0
+    );
+    if (updated.meta.changes) {
+      row = { ...row, nonce, client_seed: row.client_seed || "" };
+      break;
+    }
+    row = await q.one(db, "SELECT * FROM users WHERE id = ?", row.id);
+  }
+  const serverSeed = randomHex(32);
+  const serverSeedHash = await sha256Hex(serverSeed);
+  const clientSeed = row.client_seed || randomHex(8);
+  if (!row.client_seed) {
+    await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, row.id);
+  }
+  return { serverSeed, serverSeedHash, clientSeed, nonce: row.nonce };
+}
+
+async function dailyLimit(env, userId) {
+  const day = dayKey();
+  const row =
+    (await q.one(env.DB, "SELECT * FROM limits WHERE user_id = ? AND day = ?", userId, day)) || {
+      wagered: 0,
+      won: 0,
+      lost: 0,
+    };
+  return { ...row, day, limit: config(env).dailyWager };
+}
+
+function checkBet(env, user, bet) {
+  const cfg = config(env);
+  const amount = Math.floor(Number(bet));
+  if (!Number.isFinite(amount) || amount <= 0) throw new HttpError("Ставка должна быть числом", 400);
+  if (amount < cfg.minBet) throw new HttpError(`Минимальная ставка — ${cfg.minBet} фишек`, 400);
+  if (amount > cfg.maxBet) throw new HttpError(`Максимальная ставка — ${cfg.maxBet} фишек`, 400);
+  if (user.self_exclude_until && nowSec() < user.self_exclude_until) {
+    throw new HttpError("Вы поставили паузу. Загляните позже", 403, "self_excluded");
+  }
+  return amount;
+}
+
+async function checkDaily(env, userId, bet) {
+  const cfg = config(env);
+  const day = await dailyLimit(env, userId);
+  if (day.wagered + bet > cfg.dailyWager) {
+    throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+  }
+}
+
+async function debitChips(env, userId, amount) {
+  const res = await q.run(
+    env.DB,
+    "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND chips >= ?",
+    amount,
+    nowSec(),
+    userId,
+    amount
+  );
+  if (!res.meta.changes) throw new HttpError("Недостаточно фишек — пополните", 400, "chips");
+}
+
+async function creditChips(env, userId, amount) {
+  if (amount <= 0) return;
+  await q.run(
+    env.DB,
+    "UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?",
+    amount,
+    nowSec(),
+    userId
+  );
+}
+
+async function availableCap(env) {
+  const cfg = config(env);
+  const state = await reserveState(env);
+  if (state.available < cfg.minBet) {
+    throw new HttpError("Банк казино временно не принимает ставки", 409, "reserve");
+  }
+  return Math.min(cfg.maxWin, Math.floor(state.available));
+}
+
+function sanitizeRound(row) {
+  const base = {
+    id: row.id,
+    game: row.game,
+    bet: row.bet,
+    status: row.status,
+    payout: row.payout,
+    multiplier: row.multiplier,
+    createdAt: row.created_at,
+    settledAt: row.settled_at,
+    serverSeedHash: row.server_seed_hash,
+    clientSeed: row.client_seed,
+    nonce: row.nonce,
+  };
+  let state = {};
+  try {
+    state = JSON.parse(row.state_json || "{}");
+  } catch {}
+  let result = {};
+  try {
+    result = JSON.parse(row.result_json || "{}");
+  } catch {}
+
+  if (row.status === "settled") {
+    base.result = result;
+    base.serverSeed = row.server_seed;
+  } else if (row.game === "crash") {
+    base.state = { startAt: state.startAt || 0 };
+  } else if (row.game === "mines") {
+    base.state = {
+      mines: state.mines,
+      picks: state.picks || [],
+      multiplier: state.multiplier || 1,
+      nextMultiplier: state.nextMultiplier || 0,
+      remaining: state.remaining || null,
+    };
+  }
+  return base;
+}
+
+async function crashDeadline(row) {
+  let result = {};
+  let state = {};
+  try {
+    result = JSON.parse(row.result_json || "{}");
+  } catch {}
+  try {
+    state = JSON.parse(row.state_json || "{}");
+  } catch {}
+  const point = Number(result.crashPoint) || 1;
+  const startAt = Number(state.startAt) || row.created_at * 1000;
+  return { point, startAt, crashAt: startAt + G.crashDuration(point) * 1000 };
+}
+
+async function claimRound(env, roundId) {
+  const res = await q.run(
+    env.DB,
+    "UPDATE rounds SET status = 'settling' WHERE id = ? AND status = 'running'",
+    roundId
+  );
+  return res.meta.changes === 1;
+}
+
+async function finalizeRound(env, round, payout, result, multiplier) {
+  const db = env.DB;
+  const t = nowSec();
+  const cap = Math.max(0, Math.floor(round.max_payout || 0));
+  const finalPayout = Math.max(0, Math.min(Math.floor(payout), cap));
+  const bet = Math.floor(round.bet);
+  const won = Math.max(0, finalPayout - bet);
+  const lost = Math.max(0, bet - finalPayout);
+  await db.batch([
+    db.prepare(
+      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
+    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
+    db.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
+      finalPayout,
+      t,
+      round.user_id
+    ),
+    db.prepare(
+      `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`
+    ).bind(round.user_id, dayKey(), won, lost),
+  ]);
+  return { ...round, status: "settled", payout: finalPayout, result_json: JSON.stringify(result), multiplier, settled_at: t };
+}
+
+async function settleStaleCrash(env, userId = "") {
+  const sql = userId
+    ? "SELECT * FROM rounds WHERE user_id = ? AND game = 'crash' AND status = 'running'"
+    : "SELECT * FROM rounds WHERE game = 'crash' AND status = 'running'";
+  const rows = (await (userId ? q.all(env.DB, sql, userId) : q.all(env.DB, sql))).results || [];
+  for (const row of rows) {
+    const deadline = await crashDeadline(row);
+    if (nowMs() < deadline.crashAt) continue;
+    if (!(await claimRound(env, row.id))) continue;
+    await finalizeRound(env, row, 0, { crashPoint: deadline.point, win: false }, 1);
+  }
+}
+
+async function processQueue(env) {
+  const cfg = config(env);
+  for (let i = 0; i < 8; i++) {
+    const state = await reserveState(env);
+    if (state.available < 0) return;
+    const row = await q.one(
+      env.DB,
+      "SELECT * FROM withdrawals WHERE status = 'queued' ORDER BY created_at ASC, rowid ASC LIMIT 1"
+    );
+    if (!row) return;
+    const claimed = await q.run(
+      env.DB,
+      "UPDATE withdrawals SET status = 'processing' WHERE id = ? AND status = 'queued'",
+      row.id
+    );
+    if (!claimed.meta.changes) continue;
+    const user = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", row.user_id);
+    if (!user) {
+      await q.run(env.DB, "UPDATE withdrawals SET status = 'review', error = 'no_user' WHERE id = ?", row.id);
+      continue;
+    }
+    try {
+      const data = await coinGrant(env, user, row.coins, `wd:${row.id}`);
+      const margin = Math.max(0, Number(row.fee) || 0);
+      const ref = String(data.reference || data.id || data.tx || "");
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE withdrawals SET status = 'paid', paid_at = ?, margy_ref = ? WHERE id = ?"
+        ).bind(nowSec(), ref, row.id),
+        env.DB.prepare(
+          "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'withdraw', ?, ?, ?, ?, ?)"
+        ).bind(
+          randomId(),
+          row.user_id,
+          row.coins,
+          row.id,
+          `Вывод фишек, комиссия ${margin}`,
+          nowSec(),
+          `wd:${row.id}`
+        ),
+        env.DB.prepare("UPDATE users SET coins = coins + ?, coins_at = ? WHERE id = ?").bind(
+          row.coins,
+          nowSec(),
+          row.user_id
+        ),
+        env.DB.prepare("UPDATE app SET budget_local = budget_local - ? WHERE id = 1").bind(row.coins),
+      ]);
+    } catch (error) {
+      const retry = !error.status || error.status >= 500 || error.status === 409 || error.code === "network";
+      await q.run(
+        env.DB,
+        "UPDATE withdrawals SET status = ?, error = ? WHERE id = ?",
+        retry ? "queued" : "review",
+        String(error.message || error).slice(0, 200),
+        row.id
+      );
+      if (retry) return;
+    }
+  }
+}
+
+async function upsertUser(env, info, accessToken, scope, mock = false) {
+  const db = env.DB;
+  const parsed = M.parseUser(info);
+  const uid = parsed.uid || (mock ? "mock:" + randomHex(6) : "");
+  if (!uid) throw new HttpError("Margy ID не вернул пользователя", 502, "userinfo");
+  let row = await q.one(db, "SELECT * FROM users WHERE margy_uid = ?", uid);
+  const t = nowSec();
+  const encrypted = accessToken ? await encryptToken(env, accessToken) : "";
+  if (!row) {
+    const id = randomId();
+    await q.run(
+      db,
+      `INSERT INTO users (id, margy_uid, handle, nickname, avatar, access_token, scope, client_seed, mock, created_at, last_seen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      uid,
+      parsed.handle,
+      parsed.nickname || parsed.handle || "Игрок",
+      parsed.avatar,
+      encrypted,
+      scope || "",
+      randomHex(8),
+      mock ? 1 : 0,
+      t,
+      t
+    );
+    row = await q.one(db, "SELECT * FROM users WHERE id = ?", id);
+  } else {
+    await q.run(
+      db,
+      `UPDATE users SET handle = ?, nickname = ?, avatar = ?, access_token = CASE WHEN ? = '' THEN access_token ELSE ? END,
+       scope = ?, mock = ?, last_seen = ? WHERE id = ?`,
+      parsed.handle || row.handle,
+      parsed.nickname || row.nickname,
+      parsed.avatar || row.avatar,
+      encrypted,
+      encrypted,
+      scope || row.scope,
+      mock ? 1 : row.mock,
+      t,
+      row.id
+    );
+    row = await q.one(db, "SELECT * FROM users WHERE id = ?", row.id);
+  }
+  await ensureWallet(env, row.id);
+  return row;
+}
+
+async function statePayload(env, user, extra = {}) {
+  await ensureWallet(env, user.id);
+  await settleStaleCrash(env, user.id);
+  const cfg = config(env);
+  const fresh = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", user.id);
+  const coins = await syncCoins(env, fresh, false);
+  const wallet = await q.one(env.DB, "SELECT * FROM wallets WHERE user_id = ?", fresh.id);
+  const reserve = await reserveState(env);
+  const day = await dailyLimit(env, fresh.id);
+  const rounds = (await q.all(
+    env.DB,
+    "SELECT * FROM rounds WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 25",
+    fresh.id
+  )).results || [];
+  const withdrawals = (await q.all(
+    env.DB,
+    "SELECT id, chips, fee, coins, status, created_at, paid_at, error FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 15",
+    fresh.id
+  )).results || [];
+  const queuePosition = withdrawals.filter((w) => w.status === "queued").length
+    ? (await q.one(
+        env.DB,
+        "SELECT COUNT(*) AS n FROM withdrawals WHERE status IN ('queued', 'processing') AND created_at <= ?",
+        withdrawals.find((w) => w.status === "queued").created_at
+      )).n
+    : 0;
+
+  return {
+    ok: true,
+    config: {
+      appName: cfg.appName,
+      minBet: cfg.minBet,
+      maxBet: cfg.maxBet,
+      dailyWager: cfg.dailyWager,
+      maxWin: cfg.maxWin,
+      minDeposit: cfg.minDeposit,
+      minWithdraw: cfg.minWithdraw,
+      withdrawFeeBps: cfg.withdrawFeeBps,
+      mock: cfg.mock,
+    },
+    user: {
+      id: fresh.id,
+      nickname: fresh.nickname,
+      handle: fresh.handle,
+      avatar: fresh.avatar,
+      clientSeed: fresh.client_seed,
+      selfExcludeUntil: fresh.self_exclude_until,
+    },
+    chips: wallet ? wallet.chips : 0,
+    coins,
+    budget: reserve,
+    day,
+    rounds: rounds.map(sanitizeRound),
+    withdrawals,
+    queuePosition,
+    ...extra,
+  };
+}
+
+async function handleState(env, user) {
+  await syncBudget(env);
+  await processQueue(env);
+  return statePayload(env, user);
+}
+
+async function handleDeposit(env, user, body) {
+  const cfg = config(env);
+  const amount = Math.floor(Number(body.amount));
+  if (!Number.isFinite(amount) || amount < cfg.minDeposit) {
+    throw new HttpError(`Минимальное пополнение — ${cfg.minDeposit} коинов`, 400);
+  }
+  const idem = String(body.idem || "").slice(0, 80) || randomId();
+  const existing = await q.one(env.DB, "SELECT * FROM deposits WHERE idem = ?", idem);
+  if (existing) {
+    if (existing.user_id !== user.id) throw new HttpError("Чужой ключ", 409);
+    return statePayload(env, user, { deposit: { id: existing.id, status: existing.status } });
+  }
+  const id = randomId();
+  await q.run(
+    env.DB,
+    "INSERT INTO deposits (id, user_id, coins, status, idem, created_at) VALUES (?, ?, ?, 'pending', ?, ?)",
+    id,
+    user.id,
+    amount,
+    idem,
+    nowSec()
+  );
+
+  let data;
+  try {
+    data = await coinSpend(env, user, amount, `dep:${id}`);
+  } catch (error) {
+    await q.run(
+      env.DB,
+      "UPDATE deposits SET status = 'failed' WHERE id = ?",
+      id
+    );
+    throw error;
+  }
+
+  const balance = Number(data && (data.balance ?? data.coins ?? data.amount));
+  await env.DB.batch([
+    env.DB.prepare("UPDATE deposits SET status = 'paid', margy_ref = ? WHERE id = ?").bind(
+      String(data.reference || data.id || data.tx || ""),
+      id
+    ),
+    env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
+      amount,
+      nowSec(),
+      user.id
+    ),
+    env.DB.prepare("UPDATE users SET coins = ?, coins_at = ? WHERE id = ?").bind(
+      Number.isFinite(balance) ? balance : Math.max(0, (user.coins || 0) - amount),
+      nowSec(),
+      user.id
+    ),
+    env.DB.prepare("UPDATE app SET budget_local = budget_local + ? WHERE id = 1").bind(amount),
+    env.DB.prepare(
+      "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'deposit', ?, ?, ?, ?, ?)"
+    ).bind(randomId(), user.id, -amount, id, "Покупка фишек", nowSec(), `dep:${id}`),
+  ]);
+
+  await processQueue(env);
+  return statePayload(env, user, { deposit: { id, status: "paid" } });
+}
+
+async function handleWithdraw(env, user, body) {
+  const cfg = config(env);
+  const amount = Math.floor(Number(body.amount));
+  if (!Number.isFinite(amount) || amount < cfg.minWithdraw) {
+    throw new HttpError(`Минимальный вывод — ${cfg.minWithdraw} фишек`, 400);
+  }
+  const idem = String(body.idem || "").slice(0, 80) || randomId();
+  const existing = await q.one(env.DB, "SELECT * FROM withdrawals WHERE idem = ?", idem);
+  if (existing) {
+    if (existing.user_id !== user.id) throw new HttpError("Чужой ключ", 409);
+    return statePayload(env, user, { withdrawal: existing });
+  }
+  const fee = Math.floor((amount * cfg.withdrawFeeBps) / 10000);
+  const coins = amount - fee;
+  const id = randomId();
+  const debit = await q.run(
+    env.DB,
+    "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND chips >= ?",
+    amount,
+    nowSec(),
+    user.id,
+    amount
+  );
+  if (!debit.meta.changes) throw new HttpError("Недостаточно фишек", 400, "chips");
+  await q.run(
+    env.DB,
+    `INSERT INTO withdrawals (id, user_id, chips, fee, coins, status, idem, created_at)
+     VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)`,
+    id,
+    user.id,
+    amount,
+    fee,
+    coins,
+    idem,
+    nowSec()
+  );
+
+  await processQueue(env);
+  const row = await q.one(env.DB, "SELECT * FROM withdrawals WHERE id = ?", id);
+  return statePayload(env, user, { withdrawal: row });
+}
+
+async function handleCancelWithdraw(env, user, body) {
+  const id = String(body.id || "");
+  const row = await q.one(env.DB, "SELECT * FROM withdrawals WHERE id = ? AND user_id = ?", id, user.id);
+  if (!row) throw new HttpError("Заявка не найдена", 404);
+  if (row.status !== "queued") throw new HttpError("Заявку уже нельзя отменить", 409);
+  const res = await q.run(
+    env.DB,
+    "UPDATE withdrawals SET status = 'cancelled' WHERE id = ? AND status = 'queued'",
+    id
+  );
+  if (!res.meta.changes) throw new HttpError("Заявку уже обрабатывают", 409);
+  await creditChips(env, user.id, row.chips);
+  return statePayload(env, user);
+}
+
+async function handleFaucet(env, user) {
+  if (!config(env).mock) throw new HttpError("Только в тестовом режиме", 403);
+  await q.run(env.DB, "UPDATE users SET coins = coins + 5000 WHERE id = ?", user.id);
+  return statePayload(env, user);
+}
+
+async function handleSetSeed(env, user, body) {
+  const seed = String(body.seed || "").trim().slice(0, 64);
+  if (!seed) throw new HttpError("Сид не может быть пустым", 400);
+  await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", seed, user.id);
+  return statePayload(env, user);
+}
+
+async function handleSelfExclude(env, user, body) {
+  const days = Math.max(0, Math.min(365, Math.floor(Number(body.days) || 0)));
+  const until = days ? nowSec() + days * 86400 : 0;
+  await q.run(env.DB, "UPDATE users SET self_exclude_until = ? WHERE id = ?", until, user.id);
+  return statePayload(env, user);
+}
+
+async function beginRound(env, user, game, bet, idem, extra = {}) {
+  const cfg = config(env);
+  const amount = checkBet(env, user, bet);
+  await checkDaily(env, user.id, amount);
+  const cap = await availableCap(env);
+  const fair = await fairFor(env, user);
+  const id = randomId();
+  const key = String(idem || "").slice(0, 80) || id;
+  const existing = await q.one(env.DB, "SELECT * FROM rounds WHERE idem = ?", key);
+  if (existing) {
+    if (existing.user_id !== user.id) throw new HttpError("Чужой ключ", 409);
+    return { round: existing, reused: true, cap, fair };
+  }
+  await debitChips(env, user.id, amount);
+  const t = nowSec();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO rounds (id, user_id, game, bet, status, state_json, result_json, max_payout,
+         server_seed, server_seed_hash, client_seed, nonce, created_at, idem)
+         VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        id,
+        user.id,
+        game,
+        amount,
+        JSON.stringify(extra.state || {}),
+        JSON.stringify(extra.result || {}),
+        cap,
+        fair.serverSeed,
+        fair.serverSeedHash,
+        fair.clientSeed,
+        fair.nonce,
+        t,
+        key
+      ),
+      env.DB.prepare(
+        `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, ?, 0, 0)
+         ON CONFLICT(user_id, day) DO UPDATE SET wagered = wagered + excluded.wagered`
+      ).bind(user.id, dayKey(), amount),
+    ]);
+  } catch (error) {
+    await creditChips(env, user.id, amount);
+    if (String(error.message || error).includes("UNIQUE")) {
+      const row = await q.one(env.DB, "SELECT * FROM rounds WHERE idem = ?", key);
+      if (row && row.user_id === user.id) return { round: row, reused: true, cap, fair };
+    }
+    throw error;
+  }
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", id);
+  return { round: row, reused: false, cap, fair };
+}
+
+async function finishInstant(env, round, payout, result, multiplier) {
+  const cap = Math.max(0, Math.floor(round.max_payout || 0));
+  const finalPayout = Math.max(0, Math.min(Math.floor(payout), cap));
+  const bet = Math.floor(round.bet);
+  const won = Math.max(0, finalPayout - bet);
+  const lost = Math.max(0, bet - finalPayout);
+  const t = nowSec();
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
+    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
+    env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
+      finalPayout,
+      t,
+      round.user_id
+    ),
+    env.DB.prepare(
+      `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`
+    ).bind(round.user_id, dayKey(), won, lost),
+  ]);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return row;
+}
+
+async function handleDice(env, user, body) {
+  const direction = body.direction === "under" ? "under" : "over";
+  const target = Math.max(2, Math.min(98, Math.floor(Number(body.target) || 50)));
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, "dice", body.bet, body.idem);
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
+  const roll = G.diceRoll(floats[0]);
+  const win = G.diceWin(direction, target, roll);
+  const multiplier = G.diceMultiplier(direction, target);
+  const payout = win ? Math.floor(started.round.bet * multiplier) : 0;
+  const result = { roll, target, direction, chance: G.diceChance(direction, target), multiplier, win };
+  const round = await finishInstant(env, started.round, payout, result, multiplier);
+  return statePayload(env, user, { round: sanitizeRound(round) });
+}
+
+async function handleSlots(env, user, body) {
+  const started = await beginRound(env, user, "slots", body.bet, body.idem);
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 3);
+  const symbols = G.slotsSpin(floats);
+  const pay = G.slotsPayout(symbols);
+  const payout = pay * started.round.bet;
+  const result = { symbols, pay, win: pay > 0 };
+  const round = await finishInstant(env, started.round, payout, result, pay);
+  return statePayload(env, user, { round: sanitizeRound(round) });
+}
+
+const ROULETTE_TYPES = new Set([
+  "straight", "red", "black", "even", "odd", "low", "high", "dozen", "column",
+]);
+
+function validateRouletteBets(bets) {
+  if (!Array.isArray(bets) || bets.length === 0) throw new HttpError("Сделайте ставку", 400);
+  if (bets.length > 20) throw new HttpError("Слишком много ставок", 400);
+  let total = 0;
+  const clean = [];
+  for (const bet of bets) {
+    const type = String(bet.type || "");
+    if (!ROULETTE_TYPES.has(type)) throw new HttpError("Неизвестная ставка", 400);
+    const amount = Math.floor(Number(bet.amount));
+    if (!Number.isFinite(amount) || amount < 1) throw new HttpError("Ставка должна быть больше нуля", 400);
+    let value = 0;
+    if (type === "straight") {
+      value = Math.floor(Number(bet.value));
+      if (!(value >= 0 && value <= 36)) throw new HttpError("Число от 0 до 36", 400);
+    } else if (type === "dozen" || type === "column") {
+      value = Math.floor(Number(bet.value));
+      if (!(value >= 1 && value <= 3)) throw new HttpError("Сектор 1–3", 400);
+    }
+    total += amount;
+    clean.push({ type, value, amount });
+  }
+  return { clean, total };
+}
+
+async function handleRoulette(env, user, body) {
+  const { clean, total } = validateRouletteBets(body.bets);
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, "roulette", total, body.idem);
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
+  const number = G.rouletteNumber(floats[0]);
+  const returned = G.rouletteTotalReturn(clean, number);
+  const result = { number, bets: clean, returned, win: returned > 0 };
+  const round = await finishInstant(env, started.round, returned, result, total ? returned / total : 0);
+  return statePayload(env, user, { round: sanitizeRound(round) });
+}
+
+async function handleMinesStart(env, user, body) {
+  const mines = Math.max(1, Math.min(20, Math.floor(Number(body.mines) || 3)));
+  const running = await q.one(
+    env.DB,
+    "SELECT id FROM rounds WHERE user_id = ? AND game = 'mines' AND status = 'running'",
+    user.id
+  );
+  if (running) throw new HttpError("Сначала завершите текущую игру", 409, "busy");
+  const started = await beginRound(env, user, "mines", body.bet, body.idem, {
+    state: { mines, picks: [], multiplier: 1, nextMultiplier: G.minesMultiplier(1, mines) },
+  });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(
+    started.fair.serverSeed,
+    started.fair.clientSeed,
+    started.fair.nonce,
+    25
+  );
+  const deck = G.minesDeck(floats, mines);
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET state_json = ? WHERE id = ?",
+    JSON.stringify({
+      mines,
+      deck,
+      picks: [],
+      multiplier: 1,
+      nextMultiplier: G.minesMultiplier(1, mines),
+      remaining: 25 - mines,
+    }),
+    started.round.id
+  );
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", started.round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleMinesPick(env, user, body) {
+  const cell = Math.floor(Number(body.cell));
+  if (!(cell >= 0 && cell <= 24)) throw new HttpError("Клетка 0–24", 400);
+  const round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'mines'",
+    String(body.id || ""),
+    user.id
+  );
+  if (!round) throw new HttpError("Игра не найдена", 404);
+  if (round.status !== "running") throw new HttpError("Игра уже завершена", 409);
+  const state = JSON.parse(round.state_json || "{}");
+  const picks = Array.isArray(state.picks) ? state.picks : [];
+  if (picks.includes(cell)) throw new HttpError("Эта клетка уже открыта", 400);
+  if (state.deck[cell]) {
+    if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+    const result = {
+      mines: state.mines,
+      picks,
+      hit: cell,
+      deck: state.deck,
+      multiplier: 0,
+      win: false,
+    };
+    await finalizeRound(env, round, 0, result, 0);
+    const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+    await processQueue(env);
+    return statePayload(env, user, { round: sanitizeRound(row) });
+  }
+  const nextPicks = [...picks, cell];
+  const multiplier = G.minesMultiplier(nextPicks.length, state.mines);
+  const remaining = 25 - state.mines - nextPicks.length;
+  if (remaining <= 0) {
+    if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+    const payout = Math.floor(round.bet * multiplier);
+    const result = {
+      mines: state.mines,
+      picks: nextPicks,
+      deck: state.deck,
+      multiplier,
+      win: true,
+      cleared: true,
+    };
+    await finalizeRound(env, round, payout, result, multiplier);
+    const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+    await processQueue(env);
+    return statePayload(env, user, { round: sanitizeRound(row) });
+  }
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET state_json = ? WHERE id = ? AND status = 'running'",
+    JSON.stringify({
+      ...state,
+      picks: nextPicks,
+      multiplier,
+      nextMultiplier: G.minesMultiplier(nextPicks.length + 1, state.mines),
+      remaining,
+    }),
+    round.id
+  );
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleMinesCashout(env, user, body) {
+  const round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'mines'",
+    String(body.id || ""),
+    user.id
+  );
+  if (!round) throw new HttpError("Игра не найдена", 404);
+  if (round.status !== "running") throw new HttpError("Игра уже завершена", 409);
+  const state = JSON.parse(round.state_json || "{}");
+  const picks = Array.isArray(state.picks) ? state.picks : [];
+  if (!picks.length) throw new HttpError("Откройте хотя бы одну клетку", 400);
+  if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+  const multiplier = G.minesMultiplier(picks.length, state.mines);
+  const payout = Math.floor(round.bet * multiplier);
+  const result = {
+    mines: state.mines,
+    picks,
+    deck: state.deck,
+    multiplier,
+    win: true,
+    cashed: true,
+  };
+  await finalizeRound(env, round, payout, result, multiplier);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleCrashStart(env, user, body) {
+  const running = await q.one(
+    env.DB,
+    "SELECT id FROM rounds WHERE user_id = ? AND game = 'crash' AND status = 'running'",
+    user.id
+  );
+  if (running) throw new HttpError("Сначала завершите текущий раунд", 409, "busy");
+  const started = await beginRound(env, user, "crash", body.bet, body.idem, {
+    state: { startAt: nowMs() },
+  });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
+  const point = G.crashPoint(floats[0]);
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET result_json = ?, state_json = ? WHERE id = ?",
+    JSON.stringify({ crashPoint: point }),
+    JSON.stringify({ startAt: nowMs() }),
+    started.round.id
+  );
+  if (point <= 1) {
+    if (await claimRound(env, started.round.id)) {
+      await finalizeRound(env, started.round, 0, { crashPoint: point, win: false }, 1);
+    }
+    const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", started.round.id);
+    return statePayload(env, user, { round: sanitizeRound(row) });
+  }
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", started.round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleCrashStatus(env, user, url) {
+  const id = String(url.searchParams.get("id") || "");
+  let round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'crash'",
+    id,
+    user.id
+  );
+  if (!round) throw new HttpError("Раунд не найден", 404);
+  if (round.status === "running") {
+    const deadline = await crashDeadline(round);
+    if (nowMs() >= deadline.crashAt) {
+      if (await claimRound(env, round.id)) {
+        await finalizeRound(env, round, 0, { crashPoint: deadline.point, win: false }, 1);
+        await processQueue(env);
+      }
+      round = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+    } else {
+      return json({
+        ok: true,
+        alive: true,
+        multiplier: Math.min(deadline.point, G.crashMultiplierAt(nowMs() - deadline.startAt)),
+        startAt: deadline.startAt,
+      });
+    }
+  }
+  return json({ ok: true, alive: false, round: sanitizeRound(round) });
+}
+
+async function handleCrashCashout(env, user, body) {
+  const round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'crash'",
+    String(body.id || ""),
+    user.id
+  );
+  if (!round) throw new HttpError("Раунд не найден", 404);
+  if (round.status !== "running") throw new HttpError("Раунд уже завершён", 409);
+  const deadline = await crashDeadline(round);
+  const elapsed = nowMs() - deadline.startAt;
+  if (elapsed >= deadline.crashAt - deadline.startAt) {
+    if (await claimRound(env, round.id)) {
+      await finalizeRound(env, round, 0, { crashPoint: deadline.point, win: false }, 1);
+      await processQueue(env);
+    }
+    const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+    return statePayload(env, user, { round: sanitizeRound(row), busted: true });
+  }
+  if (!(await claimRound(env, round.id))) throw new HttpError("Раунд уже завершён", 409);
+  const multiplier = Math.min(deadline.point, G.crashMultiplierAt(elapsed));
+  const payout = Math.floor(round.bet * multiplier);
+  const result = { crashPoint: deadline.point, cashout: multiplier, win: true };
+  await finalizeRound(env, round, payout, result, multiplier);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+function redirect(location, headers = {}) {
+  return new Response(null, { status: 302, headers: { Location: location, ...headers } });
+}
+
+function authBase(env, request) {
+  if (env.APP_URL) return env.APP_URL.replace(/\/+$/, "");
+  return new URL(request.url).origin;
+}
+
+async function handleAuthStart(env, request) {
+  const cfg = config(env);
+  if (cfg.mock) return redirect("/api/mock/login");
+  const url = new URL(request.url);
+  const state = randomHex(16);
+  const base = authBase(env, request);
+  const target = new URL(env.MARGY_ID_URL || "https://id.narez.xyz");
+  target.searchParams.set("oauth", "1");
+  target.searchParams.set("client_id", env.MARGY_CLIENT_ID || "");
+  target.searchParams.set("redirect_uri", base + "/auth/callback");
+  target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok coins:grant coins:spend");
+  target.searchParams.set("state", state);
+  return redirect(target.toString(), {
+    "Set-Cookie": cookie("mc_state", state, { maxAge: 600, path: "/auth", secure: url.protocol === "https:" }),
+  });
+}
+
+async function handleAuthCallback(env, request) {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code") || "";
+  const state = url.searchParams.get("state") || "";
+  const cookies = parseCookies(request);
+  if (!code) return redirect("/?error=" + encodeURIComponent("Вход отменён"));
+  if (!state || state !== cookies.mc_state) {
+    return redirect("/?error=" + encodeURIComponent("Проверка состояния не прошла"));
+  }
+  const token = await M.exchangeCode(env, code);
+  const access = token.access_token || token.token || "";
+  if (!access) return redirect("/?error=" + encodeURIComponent("Margy ID не выдал токен"));
+  const info = await M.userinfo(env, access);
+  const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
+  const user = await upsertUser(env, info, access, scope, false);
+  const session = await makeSession(env, user.id);
+  return redirect("/", {
+    "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
+  });
+}
+
+async function handleAuthLogout(env, request) {
+  const cookies = parseCookies(request);
+  if (cookies.mc_session) {
+    const hash = await sha256Hex(cookies.mc_session);
+    await q.run(env.DB, "DELETE FROM sessions WHERE token_hash = ?", hash);
+  }
+  return redirect("/", { "Set-Cookie": clearCookie("mc_session", "/", new URL(request.url).protocol === "https:") });
+}
+
+async function handleMockLogin(env, request) {
+  if (!config(env).mock) return redirect("/");
+  const url = new URL(request.url);
+  const name = String(url.searchParams.get("user") || "Тестер").slice(0, 30);
+  const user = await upsertUser(
+    env,
+    { uid: "mock:" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), username: name, display_name: name },
+    "",
+    "mock",
+    true
+  );
+  await q.run(env.DB, "UPDATE users SET coins = CASE WHEN coins = 0 THEN 10000 ELSE coins END WHERE id = ?", user.id);
+  await ensureWallet(env, user.id);
+  const session = await makeSession(env, user.id);
+  return redirect("/", {
+    "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
+  });
+}
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+
+  if (path === "/auth/start") return handleAuthStart(env, request);
+  if (path === "/auth/callback") return handleAuthCallback(env, request);
+  if (path === "/auth/logout") return handleAuthLogout(env, request);
+  if (path === "/api/mock/login") return handleMockLogin(env, request);
+
+  if (path === "/api/health") return json({ ok: true });
+
+  if (path.startsWith("/api/")) {
+    if (!sameOrigin(request)) return json({ error: "Запрос с чужого источника" }, 403);
+    let user;
+    try {
+      user = await requireUser(request, env);
+    } catch (error) {
+      if (error.code === "login_required") return authError(env);
+      throw error;
+    }
+    await syncBudget(env);
+    const method = request.method;
+    const body = method === "POST" ? await readJson(request) : {};
+
+    if (path === "/api/state" && method === "GET") return json(await handleState(env, user));
+    if (path === "/api/logout" && method === "POST") {
+      const cookies = parseCookies(request);
+      const hash = await sha256Hex(cookies.mc_session || "");
+      await q.run(env.DB, "DELETE FROM sessions WHERE token_hash = ?", hash);
+      return json({ ok: true }, 200);
+    }
+    if (path === "/api/wallet/deposit" && method === "POST") return json(await handleDeposit(env, user, body));
+    if (path === "/api/wallet/withdraw" && method === "POST") return json(await handleWithdraw(env, user, body));
+    if (path === "/api/wallet/cancel" && method === "POST") return json(await handleCancelWithdraw(env, user, body));
+    if (path === "/api/wallet/faucet" && method === "POST") return json(await handleFaucet(env, user));
+    if (path === "/api/seed" && method === "POST") return json(await handleSetSeed(env, user, body));
+    if (path === "/api/self-exclude" && method === "POST") return json(await handleSelfExclude(env, user, body));
+    if (path === "/api/games/dice" && method === "POST") return json(await handleDice(env, user, body));
+    if (path === "/api/games/slots" && method === "POST") return json(await handleSlots(env, user, body));
+    if (path === "/api/games/roulette" && method === "POST") return json(await handleRoulette(env, user, body));
+    if (path === "/api/games/mines/start" && method === "POST") return json(await handleMinesStart(env, user, body));
+    if (path === "/api/games/mines/pick" && method === "POST") return json(await handleMinesPick(env, user, body));
+    if (path === "/api/games/mines/cashout" && method === "POST") return json(await handleMinesCashout(env, user, body));
+    if (path === "/api/games/crash/start" && method === "POST") return json(await handleCrashStart(env, user, body));
+    if (path === "/api/games/crash/status" && method === "GET") return handleCrashStatus(env, user, url);
+    if (path === "/api/games/crash/cashout" && method === "POST") return json(await handleCrashCashout(env, user, body));
+    return json({ error: "Неизвестный адрес" }, 404);
+  }
+
+  if (path.startsWith("/api/")) return json({ error: "Неизвестный адрес" }, 404);
+  return env.ASSETS.fetch(request);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await route(request, env);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return json({ error: error.message, code: error.code }, error.status);
+      }
+      console.error("unhandled:", error && error.stack ? error.stack : error);
+      return json({ error: "Внутренняя ошибка" }, 500);
+    }
+  },
+  async scheduled(event, env, ctx) {
+    try {
+      await settleStaleCrash(env);
+      await processQueue(env);
+      await q.run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", nowSec());
+    } catch (error) {
+      console.error("cron:", error);
+    }
+  },
+};

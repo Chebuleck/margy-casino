@@ -1,0 +1,108 @@
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  margy_uid TEXT UNIQUE,
+  handle TEXT DEFAULT '',
+  nickname TEXT DEFAULT '',
+  avatar TEXT DEFAULT '',
+  coins INTEGER DEFAULT 0,
+  coins_at INTEGER DEFAULT 0,
+  access_token TEXT DEFAULT '',
+  scope TEXT DEFAULT '',
+  client_seed TEXT DEFAULT '',
+  nonce INTEGER DEFAULT 0,
+  mock INTEGER DEFAULT 0,
+  self_exclude_until INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS wallets (
+  user_id TEXT PRIMARY KEY,
+  chips INTEGER DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rounds (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  game TEXT NOT NULL,
+  bet INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  state_json TEXT DEFAULT '{}',
+  result_json TEXT DEFAULT '{}',
+  payout INTEGER DEFAULT 0,
+  multiplier REAL DEFAULT 0,
+  max_payout INTEGER DEFAULT 0,
+  server_seed TEXT DEFAULT '',
+  server_seed_hash TEXT DEFAULT '',
+  client_seed TEXT DEFAULT '',
+  nonce INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  settled_at INTEGER DEFAULT 0,
+  idem TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS rounds_user ON rounds(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS rounds_status ON rounds(status, game);
+
+CREATE TABLE IF NOT EXISTS deposits (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  coins INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  margy_ref TEXT DEFAULT '',
+  idem TEXT UNIQUE,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS deposits_user ON deposits(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  chips INTEGER NOT NULL,
+  fee INTEGER NOT NULL,
+  coins INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  margy_ref TEXT DEFAULT '',
+  error TEXT DEFAULT '',
+  idem TEXT UNIQUE,
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS withdrawals_queue ON withdrawals(status, created_at);
+
+CREATE TABLE IF NOT EXISTS ledger (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  delta INTEGER NOT NULL,
+  ref TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  idem TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS ledger_user ON ledger(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS app (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  budget_local INTEGER DEFAULT 0,
+  budget_cached INTEGER DEFAULT 0,
+  budget_at INTEGER DEFAULT 0
+);
+INSERT OR IGNORE INTO app (id, budget_local) VALUES (1, 0);
+
+CREATE TABLE IF NOT EXISTS limits (
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  wagered INTEGER DEFAULT 0,
+  won INTEGER DEFAULT 0,
+  lost INTEGER DEFAULT 0,
+  PRIMARY KEY (user_id, day)
+);

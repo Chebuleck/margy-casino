@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  crashPoint,
+  crashDuration,
+  crashMultiplierAt,
+  diceChance,
+  diceMultiplier,
+  diceWin,
+  minesDeck,
+  minesMultiplier,
+  rouletteReturn,
+  slotSymbol,
+  slotsPayout,
+  slotsSpin,
+  EDGE,
+} from "../src/games.js";
+import { floatStream, sha256Hex } from "../src/fair.js";
+
+const close = (a, b, eps = 0.01) => Math.abs(a - b) <= eps;
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test("crash pays back 1-edge across multipliers", () => {
+  const n = 400000;
+  for (const target of [1.02, 1.25, 1.5, 2, 5, 10]) {
+    let wins = 0;
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n;
+      if (crashPoint(f) >= target) wins++;
+    }
+    const rtp = (wins / n) * target;
+    assert.ok(close(rtp, 1 - EDGE, 0.01), `RTP at ${target}x is ${rtp}`);
+  }
+});
+
+test("crash point is within bounds and duration matches multiplier", () => {
+  for (let i = 0; i < 10000; i++) {
+    const point = crashPoint((i + 0.5) / 10000);
+    assert.ok(point >= 1 && point <= 1000);
+    if (point > 1.001) {
+      const duration = crashDuration(point);
+      const at = crashMultiplierAt(duration * 1000);
+      assert.ok(close(at, point, Math.max(0.02, point * 0.01)), `${point} vs ${at}`);
+    }
+  }
+});
+
+test("dice chance and multiplier give the house edge", () => {
+  for (let target = 2; target <= 98; target++) {
+    for (const direction of ["over", "under"]) {
+      const chance = diceChance(direction, target);
+      const multiplier = diceMultiplier(direction, target);
+      const rtp = chance * multiplier;
+      assert.ok(rtp >= 0.96 && rtp <= 0.9801, `${direction} ${target} rtp ${rtp}`);
+      assert.ok(multiplier >= 1);
+    }
+  }
+  assert.equal(diceWin("over", 50, 50.01), true);
+  assert.equal(diceWin("over", 50, 49.99), false);
+  assert.equal(diceWin("under", 50, 49.99), true);
+});
+
+test("mines multiplier matches survival probability", () => {
+  for (const mines of [1, 3, 5, 10, 20]) {
+    for (let picks = 1; picks <= 25 - mines; picks++) {
+      let probability = 1;
+      for (let i = 0; i < picks; i++) probability *= (25 - mines - i) / (25 - i);
+      assert.ok(close(probability * minesMultiplier(picks, mines), 1 - EDGE, 0.01));
+    }
+  }
+  const floats = Array.from({ length: 25 }, (_, i) => (i + 0.5) / 25);
+  const deck = minesDeck(floats, 3);
+  assert.equal(deck.length, 25);
+  assert.equal(deck.filter(Boolean).length, 3);
+});
+
+test("roulette returns 36/37 for every standard bet", () => {
+  const bets = [
+    { type: "red", amount: 1 },
+    { type: "black", amount: 1 },
+    { type: "even", amount: 1 },
+    { type: "odd", amount: 1 },
+    { type: "low", amount: 1 },
+    { type: "high", amount: 1 },
+    { type: "dozen", value: 1, amount: 1 },
+    { type: "dozen", value: 3, amount: 1 },
+    { type: "column", value: 2, amount: 1 },
+    { type: "straight", value: 0, amount: 1 },
+    { type: "straight", value: 36, amount: 1 },
+  ];
+  for (const bet of bets) {
+    let total = 0;
+    for (let number = 0; number <= 36; number++) total += rouletteReturn(bet, number);
+    const rtp = total / 37;
+    assert.ok(close(rtp, 36 / 37, 1e-9), `${bet.type} ${bet.value || ""} -> ${rtp}`);
+  }
+});
+
+test("slots symbols and paytable return a sane RTP", () => {
+  const random = mulberry32(20261210);
+  const spins = 300000;
+  let returned = 0;
+  for (let i = 0; i < spins; i++) {
+    const symbols = slotsSpin([random(), random(), random()]);
+    assert.ok(symbols.every((s) => typeof s === "string"));
+    returned += slotsPayout(symbols);
+  }
+  const rtp = returned / spins;
+  assert.ok(rtp > 0.9 && rtp < 0.99, `slots RTP ${rtp}`);
+  assert.equal(slotSymbol(0), "cherry");
+  assert.ok(slotSymbol(0.999999));
+});
+
+test("fair stream is deterministic, bounded and nonce-dependent", async () => {
+  const a = await floatStream("server", "client", 1, 30);
+  const b = await floatStream("server", "client", 1, 30);
+  const c = await floatStream("server", "client", 2, 30);
+  assert.equal(a.length, 30);
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(a, c);
+  for (const value of a) assert.ok(value >= 0 && value < 1);
+  assert.equal(await sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+});

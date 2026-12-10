@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createEnv, Client } from "../local/env.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const schemaPath = path.join(here, "..", "schema.sql");
+
+async function setup(overrides = {}) {
+  const ctx = createEnv({ schemaPath, overrides });
+  const alice = new Client(undefined, ctx.env);
+  const bob = new Client(undefined, ctx.env);
+  const login = await alice.get("/api/mock/login?user=alice");
+  assert.equal(login.status, 302);
+  await bob.get("/api/mock/login?user=bob");
+  return { ...ctx, alice, bob };
+}
+
+const chipsOf = async (client) => (await client.get("/api/state")).data.chips;
+const coinsOf = async (client) => (await client.get("/api/state")).data.coins;
+
+test("mock login creates a session and an empty wallet", async () => {
+  const { alice, close } = await setup();
+  const state = await alice.get("/api/state");
+  assert.equal(state.status, 200);
+  assert.equal(state.data.ok, true);
+  assert.equal(state.data.chips, 0);
+  assert.equal(state.data.coins, 10000);
+  assert.equal(state.data.user.nickname, "alice");
+  assert.equal(state.data.budget.reserve, state.data.budget.budget);
+  assert.equal(state.data.config.mock, true);
+  close();
+});
+
+test("deposit, replay protection and wallet state", async () => {
+  const { alice, close } = await setup();
+  const first = await alice.post("/api/wallet/deposit", { amount: 1000, idem: "dep-1" });
+  assert.equal(first.status, 200);
+  assert.equal(first.data.chips, 1000);
+  assert.equal(first.data.coins, 9000);
+  assert.equal(first.data.deposit.status, "paid");
+  const replay = await alice.post("/api/wallet/deposit", { amount: 1000, idem: "dep-1" });
+  assert.equal(replay.data.chips, 1000);
+  assert.equal(replay.data.deposit.id, first.data.deposit.id);
+  const tooSmall = await alice.post("/api/wallet/deposit", { amount: 10, idem: "dep-2" });
+  assert.equal(tooSmall.status, 400);
+  close();
+});
+
+test("dice settles, enforces limits and is idempotent", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "d1" });
+  const before = await alice.get("/api/state");
+  const spin = await alice.post("/api/games/dice", {
+    bet: 100,
+    target: 50,
+    direction: "over",
+    idem: "dice-1",
+  });
+  assert.equal(spin.status, 200);
+  const round = spin.data.round;
+  assert.equal(round.status, "settled");
+  assert.equal(typeof round.result.roll, "number");
+  assert.equal(round.result.win, round.result.roll > 50);
+  assert.equal(spin.data.chips, before.data.chips - 100 + round.payout);
+  const replay = await alice.post("/api/games/dice", {
+    bet: 100,
+    target: 50,
+    direction: "over",
+    idem: "dice-1",
+  });
+  assert.equal(replay.data.round.id, round.id);
+  assert.equal(replay.data.chips, spin.data.chips);
+  const bad = await alice.post("/api/games/dice", { bet: 1, target: 50, direction: "over" });
+  assert.equal(bad.status, 400);
+  close();
+});
+
+test("slots, roulette, mines and crash all settle", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "mix-dep" });
+
+  const slots = await alice.post("/api/games/slots", { bet: 20, idem: "slots-1" });
+  assert.equal(slots.status, 200);
+  assert.equal(slots.data.round.result.symbols.length, 3);
+  assert.equal(slots.data.round.status, "settled");
+
+  const roulette = await alice.post("/api/games/roulette", {
+    bets: [
+      { type: "red", amount: 20 },
+      { type: "straight", value: 17, amount: 10 },
+    ],
+    idem: "roul-1",
+  });
+  assert.equal(roulette.status, 200);
+  assert.ok(roulette.data.round.result.number >= 0 && roulette.data.round.result.number <= 36);
+
+  const minesStart = await alice.post("/api/games/mines/start", { bet: 20, mines: 3, idem: "mines-1" });
+  assert.equal(minesStart.status, 200);
+  const id = minesStart.data.round.id;
+  let mines = minesStart.data.round;
+  for (const cell of [0, 1, 2, 3]) {
+    if (mines.status !== "running") break;
+    const pick = await alice.post("/api/games/mines/pick", { id, cell });
+    if (pick.status !== 200) break;
+    mines = pick.data.round;
+  }
+  if (mines.status === "running") {
+    const cash = await alice.post("/api/games/mines/cashout", { id });
+    assert.equal(cash.status, 200);
+    assert.equal(cash.data.round.status, "settled");
+  }
+  assert.equal(mines.status === "settled" || mines.status === "running", true);
+
+  const crashStart = await alice.post("/api/games/crash/start", { bet: 20, idem: "crash-1" });
+  assert.equal(crashStart.status, 200);
+  const crashId = crashStart.data.round.id;
+  let crash = crashStart.data.round;
+  if (crash.status === "running") {
+    await new Promise((r) => setTimeout(r, 120));
+    const cash = await alice.post("/api/games/crash/cashout", { id: crashId });
+    if (cash.status === 200) crash = cash.data.round;
+    else crash = (await alice.get("/api/state")).data.rounds.find((r) => r.id === crashId);
+  }
+  assert.equal(crash.status, "settled");
+  assert.ok(crash.result.crashPoint >= 1);
+
+  const state = await alice.get("/api/state");
+  assert.equal(state.data.budget.reserve, state.data.budget.budget - state.data.budget.obligations);
+  close();
+});
+
+test("withdrawal pays the fee and credits coins", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "wd-dep" });
+  const result = await alice.post("/api/wallet/withdraw", { amount: 500, idem: "wd-1" });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.chips, 500);
+  assert.equal(result.data.coins, 9495);
+  const wd = result.data.withdrawals[0];
+  assert.equal(wd.coins, 495);
+  assert.equal(wd.fee, 5);
+  assert.equal(wd.status, "paid");
+  const state = await alice.get("/api/state");
+  assert.equal(state.data.budget.pending, 0);
+  assert.ok(state.data.budget.reserve >= 0);
+  close();
+});
+
+test("withdrawals queue when the app budget is short and pay when reserve recovers", async () => {
+  const { env, sqlite, alice, bob, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 500, idem: "a-dep" });
+  await bob.post("/api/wallet/deposit", { amount: 1000, idem: "b-dep" });
+  sqlite.prepare("UPDATE app SET budget_local = 500 WHERE id = 1").run();
+
+  const queued = await alice.post("/api/wallet/withdraw", { amount: 500, idem: "a-wd" });
+  assert.equal(queued.status, 200);
+  assert.equal(queued.data.withdrawals[0].status, "queued");
+  assert.ok(queued.data.budget.available < 0);
+
+  const bobRow = sqlite.prepare("SELECT user_id FROM wallets WHERE user_id = (SELECT id FROM users WHERE nickname = 'bob')").get();
+  sqlite.prepare("UPDATE wallets SET chips = 0 WHERE user_id = ?").run(bobRow.user_id);
+
+  const after = await alice.get("/api/state");
+  assert.equal(after.data.withdrawals[0].status, "paid");
+  assert.equal(after.data.coins, 9995);
+  assert.equal(after.data.budget.pending, 0);
+  assert.equal(after.data.budget.budget, 5);
+  assert.equal(after.data.budget.reserve, 5);
+  close();
+});
+
+test("daily wager limit blocks further bets", async () => {
+  const { alice, close } = await setup({ DAILY_WAGER: "100" });
+  await alice.post("/api/wallet/deposit", { amount: 500, idem: "limit-dep" });
+  const first = await alice.post("/api/games/dice", { bet: 100, target: 2, direction: "under", idem: "limit-1" });
+  assert.equal(first.status, 200);
+  const second = await alice.post("/api/games/dice", { bet: 10, target: 2, direction: "under", idem: "limit-2" });
+  assert.equal(second.status, 400);
+  assert.match(JSON.stringify(second.data), /limit/i);
+  close();
+});
+
+test("unauthenticated calls are rejected", async () => {
+  const { close } = await setup();
+  const anon = new Client(undefined, createEnv({ schemaPath }).env);
+  const state = await anon.get("/api/state");
+  assert.equal(state.status, 401);
+  close();
+});
