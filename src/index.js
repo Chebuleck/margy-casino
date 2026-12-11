@@ -1871,6 +1871,8 @@ async function handleAuthStart(env, request) {
   if (cfg.mock) return redirect("/api/mock/login");
   const url = new URL(request.url);
   const state = randomHex(16);
+  await q.run(env.DB, "DELETE FROM oauth_states WHERE created_at < ?", nowSec() - 600);
+  await q.run(env.DB, "INSERT INTO oauth_states (state_hash, created_at) VALUES (?, ?)", await sha256Hex(state), nowSec());
   const base = authBase(env, request);
   const target = new URL(env.MARGY_ID_URL || "https://id.narez.xyz");
   target.searchParams.set("oauth", "1");
@@ -1878,19 +1880,18 @@ async function handleAuthStart(env, request) {
   target.searchParams.set("redirect_uri", base + "/auth/callback");
   target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:grant coins:spend");
   target.searchParams.set("state", state);
-  const response = redirect(target.toString(), {
-    "Set-Cookie": cookie("mc_state", state, { maxAge: 600, path: "/auth", secure: url.protocol === "https:" }),
-  });
-  return response;
+  return redirect(target.toString());
 }
 
 async function handleAuthCallback(env, request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code") || "";
   const state = url.searchParams.get("state") || "";
-  const cookies = parseCookies(request);
   if (!code) return redirect("/?error=" + encodeURIComponent("Вход отменён"));
-  if (!state || state !== cookies.mc_state) {
+  const consumedState = state
+    ? await q.one(env.DB, "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at", await sha256Hex(state))
+    : null;
+  if (!consumedState || consumedState.created_at < nowSec() - 600) {
     return redirect("/?error=" + encodeURIComponent("Проверка состояния не прошла"));
   }
   let info;
@@ -1968,6 +1969,7 @@ async function ensureSchema(env) {
     "ALTER TABLE users ADD COLUMN demo_mode INTEGER DEFAULT 0",
     "ALTER TABLE wallets ADD COLUMN demo_chips INTEGER DEFAULT 0",
     "ALTER TABLE rounds ADD COLUMN demo INTEGER DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, code_hash TEXT DEFAULT '')",
     "ALTER TABLE auth_tickets ADD COLUMN code_hash TEXT DEFAULT ''",
     "CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at)",

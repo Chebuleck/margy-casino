@@ -28,7 +28,7 @@ class MainActivity : Activity() {
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, false)
+            setAcceptThirdPartyCookies(webView, true)
         }
 
         webView.webChromeClient = WebChromeClient()

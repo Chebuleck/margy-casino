@@ -148,3 +148,9 @@ CREATE TABLE IF NOT EXISTS auth_tickets (
   code_hash TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_states_at ON oauth_states(created_at);
