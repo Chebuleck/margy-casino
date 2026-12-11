@@ -74,12 +74,14 @@ function toast(text) {
 }
 
 function showLogin() {
+  hideBoot();
   $("#login").hidden = false;
   $("#app").hidden = true;
   $("#game").hidden = true;
 }
 
 function showApp() {
+  hideBoot();
   $("#login").hidden = true;
   $("#app").hidden = false;
 }
@@ -813,12 +815,12 @@ function renderSlots() {
   body.innerHTML = `
     <div class="slot-cabinet">
       <div class="slots-machine">
-        <div class="reel" id="reel0">🍒</div>
-        <div class="reel" id="reel1">🔔</div>
-        <div class="reel" id="reel2">⭐</div>
+        <div class="reel" id="reel0">${SYMBOLS.cherry}</div>
+        <div class="reel" id="reel1">${SYMBOLS.bell}</div>
+        <div class="reel" id="reel2">${SYMBOLS.star}</div>
         <div class="slot-payline"><i></i><i></i><i></i></div>
       </div>
-      <div class="slot-base"><span>37</span> MARGY SLOTS <span>3 reels</span></div>
+      <div class="slot-base"><span>7·7·7</span> СЛОТЫ 67 <span>3 reels</span></div>
     </div>
     <div id="slots-banner">${last ? slotsBanner(last) : ""}</div>
     <div class="panel mt14">
@@ -1300,13 +1302,18 @@ function openSheet(title, html) {
   $("#sheet-title").textContent = title;
   $("#sheet-body").innerHTML = html;
   $("#sheet").hidden = false;
-  $$("[data-close]", $("#sheet")).forEach((b) =>
-    b.addEventListener("click", () => ($("#sheet").hidden = true))
-  );
+  document.body.style.overflow = "hidden";
+  $$("[data-close]", $("#sheet")).forEach((b) => b.addEventListener("click", closeSheet));
 }
 
 function closeSheet() {
   $("#sheet").hidden = true;
+  document.body.style.overflow = "";
+}
+
+function hideBoot() {
+  const boot = $("#boot");
+  if (boot) boot.hidden = true;
 }
 
 async function depositSheet() {
@@ -1401,7 +1408,7 @@ function renderHistory() {
   const rounds = S.data.rounds || [];
   const list = $("#history-list");
   if (!rounds.length) {
-    list.innerHTML = `<div class="empty">Пока нет ставок. Начни с любого стола.</div>`;
+    list.innerHTML = `<div class="empty"><svg><use href="#i-history"/></svg><p>Пока нет ставок. Начни с любого стола.</p></div>`;
   } else {
     list.innerHTML = rounds
       .map((r) => {
@@ -1421,7 +1428,7 @@ function renderHistory() {
   const withdrawals = S.data.withdrawals || [];
   const wlist = $("#withdraw-list");
   if (!withdrawals.length) {
-    wlist.innerHTML = `<div class="empty">Выводов ещё не было.</div>`;
+    wlist.innerHTML = `<div class="empty"><svg><use href="#i-wallet"/></svg><p>Выводов ещё не было.</p></div>`;
   } else {
     wlist.innerHTML = withdrawals
       .map((w) => {
