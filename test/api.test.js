@@ -94,7 +94,7 @@ test("slots, roulette, mines and crash all settle", async () => {
     idem: "roul-1",
   });
   assert.equal(roulette.status, 200);
-  assert.ok(roulette.data.round.result.number >= 0 && roulette.data.round.result.number <= 36);
+  assert.ok(roulette.data.round.result.number >= 0 && roulette.data.round.result.number <= 37);
 
   const minesStart = await alice.post("/api/games/mines/start", { bet: 20, mines: 3, idem: "mines-1" });
   assert.equal(minesStart.status, 200);
@@ -428,5 +428,17 @@ test("round started in demo settles to demo wallet even after toggling off", asy
   }
   const backOn = await alice.post("/api/demo/toggle", { demo: true });
   assert.equal(backOn.data.chips, 5000 - 10 + payout);
+  close();
+});
+
+test("american roulette straight bet on double zero settles exactly", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "dz-dep" });
+  const before = (await alice.get("/api/state")).data.chips;
+  const roundRes = await alice.post("/api/games/roulette", { bets: [{ type: "straight", value: 37, amount: 10 }], idem: "dz-1" });
+  assert.equal(roundRes.status, 200);
+  const round = roundRes.data.round;
+  assert.equal(round.payout, round.result.number === 37 ? 360 : 0);
+  assert.equal(roundRes.data.chips, before - 10 + round.payout);
   close();
 });

@@ -813,3 +813,8 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
   .demo-toggle-text{display:none}
   .balances{gap:6px}
 }
+
+.wpocket.dgreen{fill:#177a3f}
+.rzero-pair{display:grid;grid-template-rows:1fr 1fr;gap:3px;height:100%}
+.rzero-pair .rzero{min-height:0;height:auto}
+.rzero-double{background:linear-gradient(180deg,#2b8a54,#166b3a);border-color:#57b47e}

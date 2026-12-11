@@ -9,7 +9,7 @@ const GAMES = [
   { id: "dice", name: "Dice", sub: "Порог и множитель", tag: "шанс до 98%", icon: "i-dice" },
   { id: "mines", name: "Mines", sub: "Открывай клетки", tag: "5×5", icon: "i-bomb" },
   { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-slots" },
-  { id: "roulette", name: "Roulette", sub: "Европейская, 0–36", tag: "шанс 48.6%", icon: "i-roulette" },
+  { id: "roulette", name: "Roulette", sub: "Американская, 0 и 00", tag: "шанс 47.4%", icon: "i-roulette" },
   { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер стоит на 17", tag: "блэкджек 3:2", icon: "i-cards", wide: true },
   { id: "coinflip", name: "CoinFlip", sub: "Орёл или решка", tag: "×1.96", icon: "i-coin" },
   { id: "hilo", name: "Hi-Lo", sub: "Следующая карта выше или ниже", tag: "по шансам", icon: "i-hilo" },
@@ -1362,8 +1362,8 @@ async function spinSlots() {
   }
 }
 
-const WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
-const WHEEL_STEP = 360 / 37;
+const WHEEL_ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 37, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const WHEEL_STEP = 360 / WHEEL_ORDER.length;
 
 function wheelPoint(angle, radius) {
   const rad = (angle * Math.PI) / 180;
@@ -1379,7 +1379,11 @@ function pocketSector(a0, a1, r0, r1) {
 }
 
 function wheelColor(n) {
-  return n === 0 ? "green" : RED.has(n) ? "red" : "black";
+  return n === 37 ? "dgreen" : n === 0 ? "green" : RED.has(n) ? "red" : "black";
+}
+
+function rouletteLabel(n) {
+  return Number(n) === 37 ? "00" : String(Number(n));
 }
 
 function rouletteWheelMarkup() {
@@ -1396,7 +1400,7 @@ function rouletteWheelMarkup() {
   const numbers = WHEEL_ORDER.map((n, i) => {
     const a = i * WHEEL_STEP;
     const [x, y] = wheelPoint(a, 134);
-    return `<text class="wnum" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" transform="rotate(${a.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})">${n}</text>`;
+    return `<text class="wnum" x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="central" transform="rotate(${a.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})">${rouletteLabel(n)}</text>`;
   }).join("");
   const deflectors = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
     const [x, y] = wheelPoint(a + 4.8, 96);
@@ -1412,7 +1416,7 @@ function rouletteWheelMarkup() {
     const [x, y] = wheelPoint(i * 30 + 15, 150);
     return `<circle class="wscrew" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.7"/>`;
   }).join("");
-  return `<svg id="roulette-wheel" class="roulette-wheel" viewBox="0 0 320 320" role="img" aria-label="Европейское колесо рулетки">
+  return `<svg id="roulette-wheel" class="roulette-wheel" viewBox="0 0 320 320" role="img" aria-label="Американское колесо рулетки">
     <defs>
       <radialGradient id="wrimGrad" cx="38%" cy="28%" r="78%">
         <stop offset="0" stop-color="#3b5a42"/><stop offset=".55" stop-color="#1d3224"/><stop offset="1" stop-color="#0d1710"/>
@@ -1473,7 +1477,7 @@ function rouletteWheelMarkup() {
 function rouletteHistoryMarkup() {
   const rounds = (S.data.rounds || []).filter((r) => r.game === "roulette" && r.status === "settled").slice(0, 12);
   if (!rounds.length) return `<span class="rhist-empty">История ещё пуста</span>`;
-  return rounds.map((r) => `<span class="rhist ${wheelColor(Number(r.result.number))}">${Number(r.result.number)}</span>`).join("");
+  return rounds.map((r) => `<span class="rhist ${wheelColor(Number(r.result.number))}">${rouletteLabel(r.result.number)}</span>`).join("");
 }
 
 function syncRouletteWheel() {
@@ -1544,13 +1548,13 @@ function rouletteBetWins(type, value, number) {
   switch (type) {
     case "straight": return Number(value) === number;
     case "red": return RED.has(number) && number !== 0;
-    case "black": return number !== 0 && !RED.has(number);
-    case "even": return number !== 0 && number % 2 === 0;
-    case "odd": return number % 2 === 1;
+    case "black": return number >= 1 && number <= 36 && !RED.has(number);
+    case "even": return number >= 1 && number <= 36 && number % 2 === 0;
+    case "odd": return number >= 1 && number <= 36 && number % 2 === 1;
     case "low": return number >= 1 && number <= 18;
     case "high": return number >= 19 && number <= 36;
     case "dozen": return number >= 1 + 12 * (Number(value) - 1) && number <= 12 * Number(value);
-    case "column": return number !== 0 && ((number - 1) % 3) + 1 === Number(value);
+    case "column": return number >= 1 && number <= 36 && ((number - 1) % 3) + 1 === Number(value);
     default: return false;
   }
 }
@@ -1589,7 +1593,7 @@ function renderRoulette() {
       <div class="roulette-wheel-wrap" id="roulette-wheel-wrap">
         ${rouletteWheelMarkup()}
       </div>
-      <div class="wheel-caption" id="roulette-caption">Европейское колесо · 37 секторов</div>
+      <div class="wheel-caption" id="roulette-caption">Американское колесо · 38 секторов</div>
     </div>
     <div class="roulette-felt" id="roulette-felt"></div>
     <div class="panel roulette-controls">
@@ -1660,7 +1664,10 @@ function renderRouletteFelt() {
   felt.innerHTML = `
     <div class="rtable">
       <div class="rtable-main">
-        <button class="rzero" data-type="straight" data-value="0" title="Прямая ставка на 0">0${stackMark(stacks, "straight", 0)}</button>
+        <div class="rzero-pair">
+          <button class="rzero" data-type="straight" data-value="0" title="Прямая ставка на 0">0${stackMark(stacks, "straight", 0)}</button>
+          <button class="rzero rzero-double" data-type="straight" data-value="37" title="Прямая ставка на 00">00${stackMark(stacks, "straight", 37)}</button>
+        </div>
         <div class="rgrid">${numberCells}</div>
         <div class="rcols">${columns}</div>
       </div>
@@ -1704,13 +1711,14 @@ async function spinRoulette() {
     markRouletteResult(number);
     const history = $("#roulette-history");
     if (history) history.innerHTML = rouletteHistoryMarkup();
-    const color = number === 0 ? "зелёное" : RED.has(number) ? "красное" : "чёрное";
-    if (caption) caption.textContent = `Выпало ${number} · ${color}`;
+    const color = number === 37 || number === 0 ? "зелёное" : RED.has(number) ? "красное" : "чёрное";
+    const numberLabel = rouletteLabel(number);
+    if (caption) caption.textContent = `Выпало ${numberLabel} · ${color}`;
     if (banner) {
       if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div></div>`;
+        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div></div>`;
       } else {
-        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${number} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
+        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
       }
     }
   } catch (error) {
@@ -2139,7 +2147,7 @@ async function verifyRound(round) {
     const point = clientCrashPoint(stream[0]);
     lines.push(`краш: ${point.toFixed(2)}x · в раунде ${Number(round.result.crashPoint).toFixed(2)}x ${Math.abs(point - round.result.crashPoint) < 0.0001 ? "✓" : "✗"}`);
   } else if (round.game === "roulette") {
-    const number = Math.min(36, Math.floor(stream[0] * 37));
+    const number = Math.min(37, Math.floor(stream[0] * 38));
     lines.push(`число: ${number} · в раунде ${round.result.number} ${number === round.result.number ? "✓" : "✗"}`);
   } else if (round.game === "slots") {
     const symbols = [clientSlotSymbol(stream[0]), clientSlotSymbol(stream[1]), clientSlotSymbol(stream[2])];

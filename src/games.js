@@ -100,7 +100,7 @@ export function slotsPayout(symbols) {
 export const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 
 export function rouletteNumber(f) {
-  return Math.min(36, Math.floor(f * 37));
+  return Math.min(37, Math.floor(f * 38));
 }
 
 export function rouletteReturn(bet, number) {
@@ -112,11 +112,11 @@ export function rouletteReturn(bet, number) {
     case "red":
       return ROULETTE_RED.has(number) ? amount * 2 : 0;
     case "black":
-      return number !== 0 && !ROULETTE_RED.has(number) ? amount * 2 : 0;
+      return number >= 1 && number <= 36 && !ROULETTE_RED.has(number) ? amount * 2 : 0;
     case "even":
-      return number !== 0 && number % 2 === 0 ? amount * 2 : 0;
+      return number >= 1 && number <= 36 && number % 2 === 0 ? amount * 2 : 0;
     case "odd":
-      return number % 2 === 1 ? amount * 2 : 0;
+      return number >= 1 && number <= 36 && number % 2 === 1 ? amount * 2 : 0;
     case "low":
       return number >= 1 && number <= 18 ? amount * 2 : 0;
     case "high":
@@ -124,7 +124,7 @@ export function rouletteReturn(bet, number) {
     case "dozen":
       return number >= 1 && number <= 12 * Number(bet.value) && number > 12 * (Number(bet.value) - 1) ? amount * 3 : 0;
     case "column": {
-      if (number === 0) return 0;
+      if (number < 1 || number > 36) return 0;
       const col = ((number - 1) % 3) + 1;
       return col === Number(bet.value) ? amount * 3 : 0;
     }

@@ -1608,7 +1608,7 @@ function validateRouletteBets(bets) {
     let value = 0;
     if (type === "straight") {
       value = Math.floor(Number(bet.value));
-      if (!(value >= 0 && value <= 36)) throw new HttpError("Число от 0 до 36", 400);
+      if (!(value >= 0 && value <= 37)) throw new HttpError("Число от 0 до 37 (37 — это 00)", 400);
     } else if (type === "dozen" || type === "column") {
       value = Math.floor(Number(bet.value));
       if (!(value >= 1 && value <= 3)) throw new HttpError("Сектор 1–3", 400);

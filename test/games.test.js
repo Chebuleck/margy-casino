@@ -92,7 +92,7 @@ test("mines multiplier matches survival probability", () => {
   assert.equal(deck.filter(Boolean).length, 3);
 });
 
-test("roulette returns 36/37 for every standard bet", () => {
+test("american roulette returns 36/38 for every standard bet", () => {
   const bets = [
     { type: "red", amount: 1 },
     { type: "black", amount: 1 },
@@ -105,12 +105,13 @@ test("roulette returns 36/37 for every standard bet", () => {
     { type: "column", value: 2, amount: 1 },
     { type: "straight", value: 0, amount: 1 },
     { type: "straight", value: 36, amount: 1 },
+    { type: "straight", value: 37, amount: 1 },
   ];
   for (const bet of bets) {
     let total = 0;
-    for (let number = 0; number <= 36; number++) total += rouletteReturn(bet, number);
-    const rtp = total / 37;
-    assert.ok(close(rtp, 36 / 37, 1e-9), `${bet.type} ${bet.value || ""} -> ${rtp}`);
+    for (let number = 0; number <= 37; number++) total += rouletteReturn(bet, number);
+    const rtp = total / 38;
+    assert.ok(close(rtp, 36 / 38, 1e-9), `${bet.type} ${bet.value || ""} -> ${rtp}`);
   }
 });
 
@@ -199,4 +200,15 @@ test("hilo second rank excludes one copy of the base rank", () => {
   }
   const seen = new Set(Array.from({ length: 51 }, (_, k) => hiloSecondRank(6, k / 51)));
   assert.equal(seen.size, 13);
+});
+
+test("double zero loses color parity dozen and column bets", () => {
+  assert.equal(rouletteReturn({ type: "red", amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "black", amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "odd", amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "even", amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "column", value: 1, amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "dozen", value: 3, amount: 10 }, 37), 0);
+  assert.equal(rouletteReturn({ type: "straight", value: 37, amount: 10 }, 37), 360);
+  assert.equal(rouletteReturn({ type: "straight", value: 37, amount: 10 }, 0), 0);
 });
