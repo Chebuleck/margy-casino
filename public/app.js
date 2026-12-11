@@ -359,6 +359,8 @@ const AGREEMENT_HTML = [
   ["11. Данные", "Мы обрабатываем публичный профиль Margy ID (ник, аватар, значки), статистику игр и технические данные сессий. Публичная статистика отображается в рейтинге и ленте игр. Данные не продаются третьим лицам."],
   ["12. Согласие", "Нажимая «Продолжить» на приветственном экране, ты полностью принимаешь настоящее соглашение. Если ты не согласен с условиями — не используй сервис."],
 ].map(([t, b]) => `<h4>${t}</h4><p>${b}</p>`).join("");
+// Easter egg at the very end of the agreement opened from the profile.
+const PROMO_EASTER_EGG_HTML = `<h4>13. Бонус для внимательных</h4><p>Эту хуйню кто-то читает?(100активаций) Промокод: <b>MGAEP9BC</b> — вставь его в поле промокода в кошельке.</p>`;
 function maybeShowWelcome() {
   try {
     if (localStorage.getItem("sloty67_welcomed_v1")) return;
@@ -2676,7 +2678,7 @@ $("#welcome-accept").addEventListener("click", () => {
   try { localStorage.setItem("sloty67_welcomed_v1", "1"); } catch {}
   $("#welcome").hidden = true;
 });
-$("#open-agreement").addEventListener("click", () => openSheet("Пользовательское соглашение", AGREEMENT_HTML));
+$("#open-agreement").addEventListener("click", () => openSheet("Пользовательское соглашение", AGREEMENT_HTML + PROMO_EASTER_EGG_HTML));
 $("#pref-sound").addEventListener("click", (event) => {
   const fromSwitch = event.target.closest("md-switch");
   prefs.sound = fromSwitch ? fromSwitch.selected : !prefs.sound;
