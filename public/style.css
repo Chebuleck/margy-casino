@@ -799,3 +799,17 @@ body{font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;background
 .hilo-stage .bj-card{width:96px;height:138px}
 .hilo-stage .bj-card b{font-size:40px}
 .hilo-stage .bj-card i{font-size:36px}
+
+.demo-toggle .demo-dot{background:var(--md-sys-color-tertiary)}
+.demo-toggle[aria-pressed="true"]{background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container);border-color:transparent}
+body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
+.demo-note{background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container);border-color:transparent}
+
+.demo-badge{font-size:11px;font-weight:800;letter-spacing:.08em;background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container);border-radius:999px;padding:5px 10px}
+@media (max-width:380px){
+  .topbar .balance{padding:5px 7px;font-size:11px}
+  .topbar .brand{font-size:15px}
+  .brand svg{width:24px;height:24px}
+  .demo-toggle-text{display:none}
+  .balances{gap:6px}
+}

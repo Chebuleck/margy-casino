@@ -373,3 +373,60 @@ test("blackjack flow keeps balance exact and hides the hole card", async () => {
   }
   close();
 });
+
+test("mines requires at least 3 mines", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "mm-dep" });
+  const tooFew = await alice.post("/api/games/mines/start", { bet: 10, mines: 2, idem: "mm-2" });
+  assert.equal(tooFew.status, 400);
+  const ok = await alice.post("/api/games/mines/start", { bet: 10, mines: 3, idem: "mm-3" });
+  assert.equal(ok.status, 200);
+  close();
+});
+
+test("demo mode money is fully isolated from real balance", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "demo-dep" });
+  const on = await alice.post("/api/demo/toggle", { demo: true });
+  assert.equal(on.status, 200);
+  assert.equal(on.data.demoMode, true);
+  assert.equal(on.data.chips, 0);
+  assert.equal(on.data.realChips, 1000);
+  const funded = await alice.post("/api/wallet/faucet", {});
+  assert.equal(funded.data.chips, 5000);
+  const depBlocked = await alice.post("/api/wallet/deposit", { amount: 100, idem: "demo-dep2" });
+  assert.equal(depBlocked.status, 400);
+  const wdBlocked = await alice.post("/api/wallet/withdraw", { amount: 100, idem: "demo-wd" });
+  assert.equal(wdBlocked.status, 400);
+  const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "demo-flip" });
+  assert.equal(flip.status, 200);
+  const demoAfterFlip = 5000 - 10 + flip.data.round.payout;
+  assert.equal(flip.data.chips, demoAfterFlip);
+  const off = await alice.post("/api/demo/toggle", { demo: false });
+  assert.equal(off.data.demoMode, false);
+  assert.equal(off.data.chips, 1000);
+  const backOn = await alice.post("/api/demo/toggle", { demo: true });
+  assert.equal(backOn.data.chips, demoAfterFlip);
+  close();
+});
+
+test("round started in demo settles to demo wallet even after toggling off", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "cross-dep" });
+  await alice.post("/api/demo/toggle", { demo: true });
+  await alice.post("/api/wallet/faucet", {});
+  const start = await alice.post("/api/games/blackjack/start", { bet: 10, idem: "cross-bj" });
+  assert.equal(start.status, 200);
+  const round0 = start.data.round;
+  let payout = round0.payout || 0;
+  if (round0.status === "running") {
+    await alice.post("/api/demo/toggle", { demo: false });
+    const stood = await alice.post("/api/games/blackjack/stand", { id: round0.id });
+    assert.equal(stood.status, 200);
+    payout = stood.data.round.payout;
+    assert.equal(stood.data.chips, 1000);
+  }
+  const backOn = await alice.post("/api/demo/toggle", { demo: true });
+  assert.equal(backOn.data.chips, 5000 - 10 + payout);
+  close();
+});

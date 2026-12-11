@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   nonce INTEGER DEFAULT 0,
   mock INTEGER DEFAULT 0,
   self_exclude_until INTEGER DEFAULT 0,
+  demo_mode INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
@@ -31,6 +32,7 @@ CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at);
 CREATE TABLE IF NOT EXISTS wallets (
   user_id TEXT PRIMARY KEY,
   chips INTEGER DEFAULT 0,
+  demo_chips INTEGER DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
 
@@ -51,7 +53,8 @@ CREATE TABLE IF NOT EXISTS rounds (
   nonce INTEGER DEFAULT 0,
   created_at INTEGER NOT NULL,
   settled_at INTEGER DEFAULT 0,
-  idem TEXT UNIQUE
+  idem TEXT UNIQUE,
+  demo INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS rounds_user ON rounds(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS rounds_status ON rounds(status, game);

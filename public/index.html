@@ -63,6 +63,7 @@
       <span>Слоты 67</span>
     </div>
     <div class="balances">
+      <button class="balance demo-toggle" id="demo-toggle" aria-pressed="false" aria-label="Демо-режим включён" title="Демо-режим: игра на бесплатные фишки"><span class="dot demo-dot"></span><span class="demo-toggle-text">Демо</span></button>
       <button class="balance chips" id="chips-pill" title="Фишки в казино" aria-label="Фишки в казино"><span class="dot chip-dot"></span><span id="chips-value">0</span></button>
       <button class="balance coins" id="coins-pill" title="Коины в кошельке Margy" aria-label="Коины в кошельке Margy ID"><span class="dot coin-dot">M</span><span id="coins-value">0</span></button>
     </div>
@@ -103,6 +104,10 @@
       <div class="action-row">
         <button class="btn btn-primary" id="open-deposit">Пополнить</button>
         <button class="btn btn-outline" id="open-withdraw">Вывести</button>
+      </div>
+      <div id="demo-note" class="queue-box demo-note" hidden>
+        <div><b>Демо-режим включён.</b> Фишки бесплатные — пополнение и вывод недоступны, настоящие коины не трогаются.</div>
+        <button class="btn btn-tonal btn-sm mt8" id="demo-faucet">+5000 демо-фишек</button>
       </div>
       <div id="queue-box" class="queue-box" hidden></div>
       <h2 class="section-title">Лимиты</h2>
@@ -243,6 +248,7 @@
   <header class="gamebar">
     <button class="iconbtn" id="game-back" aria-label="Назад к играм"><svg><use href="#i-back"/></svg></button>
     <div class="game-title" id="game-title"></div>
+    <span class="demo-badge" id="game-demo-badge" hidden>ДЕМО</span>
     <div class="game-balance"><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
   </header>
   <div id="game-body" class="game-body"></div>

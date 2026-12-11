@@ -127,6 +127,16 @@ function apply(data) {
   if (adminBtn) adminBtn.hidden = !(data.user && data.user.isAdmin);
   scheduleFeeRefresh();
   renderBalances();
+  const demoBtn = $("#demo-toggle");
+  if (demoBtn && S.data) {
+    demoBtn.setAttribute("aria-pressed", S.data.demoMode ? "true" : "false");
+    demoBtn.setAttribute("aria-label", S.data.demoMode ? "Демо-режим включён" : "Демо-режим выключен");
+    document.body.classList.toggle("demo", !!S.data.demoMode);
+  }
+  const heroDep = $("#hero-deposit");
+  if (heroDep) heroDep.disabled = !!(S.data && S.data.demoMode);
+  const gameDemoBadge = $("#game-demo-badge");
+  if (gameDemoBadge) gameDemoBadge.hidden = !(S.data && S.data.demoMode);
   renderGameGrid();
   renderDaily();
   renderLeaderboard();
@@ -894,7 +904,7 @@ function renderMines() {
       ${betRow("mines-bet", S.mines.bet, cfg.minBet, cfg.maxBet)}
       <div class="field mt14"><span>Мины</span></div>
       <div class="seg" id="mines-count">
-        ${[1, 3, 5, 10].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}">${m}</button>`).join("")}
+        ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}" ${S.mines.round && S.mines.round.status === "running" ? "disabled" : ""}>${m}</button>`).join("")}
       </div>
       ${running ? "" : `<button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</button>`}
     </div>
@@ -1708,6 +1718,12 @@ async function spinRoulette() {
 function renderWallet() {
   if (!S.data) return;
   const d = S.data;
+  const demoNote = $("#demo-note");
+  if (demoNote) demoNote.hidden = !d.demoMode;
+  const depBtn = $("#open-deposit");
+  const wdBtn = $("#open-withdraw");
+  if (depBtn) depBtn.disabled = !!d.demoMode;
+  if (wdBtn) wdBtn.disabled = !!d.demoMode;
   $("#wallet-coins").textContent = fmt(d.coins);
   $("#wallet-chips").textContent = fmt(d.chips);
   const queued = (d.withdrawals || []).filter((w) => w.status === "queued" || w.status === "processing");
@@ -1717,7 +1733,7 @@ function renderWallet() {
     box.hidden = false;
     box.innerHTML = `<div>В очереди на вывод: <b>${fmt(queued.reduce((s, w) => s + w.coins, 0))} M</b></div>
       <div style="margin-top:4px">Позиция: <b>#${Number(d.queuePosition || 1)}</b> · выплата автоматически, когда пополнится банк казино.</div>
-      <button class="btn btn-sm btn-outline mt8" data-cancel="${escapeAttr(first.id)}">Отменить последнюю заявку</button>`;
+      <button class="btn btn-sm btn-outline mt8" data-cancel="${escapeAttr(first.id)}" ${d.demoMode ? "disabled" : ""}>Отменить последнюю заявку</button>`;
     $$("[data-cancel]", box).forEach((b) =>
       b.addEventListener("click", async () => {
         try {
@@ -1766,7 +1782,9 @@ function hideBoot() {
 }
 
 async function depositSheet() {
+  if (S.data && S.data.demoMode) return toast("В демо-режиме пополнение недоступно");
   try { apply(await api("/api/state")); } catch {}
+  if (S.data && S.data.demoMode) return toast("В демо-режиме пополнение недоступно");
   const cfg = S.data.config;
   const next = cfg.withdrawFeeRefreshAt ? timeText(cfg.withdrawFeeRefreshAt) : "через час";
   openSheet(
@@ -1801,7 +1819,9 @@ async function depositSheet() {
 }
 
 async function withdrawSheet() {
+  if (S.data && S.data.demoMode) return toast("В демо-режиме вывод недоступен");
   try { apply(await api("/api/state")); } catch {}
+  if (S.data && S.data.demoMode) return toast("В демо-режиме вывод недоступен");
   const cfg = S.data.config;
   const next = cfg.withdrawFeeRefreshAt ? timeText(cfg.withdrawFeeRefreshAt) : "через час";
   openSheet(
@@ -1863,7 +1883,7 @@ function renderHistory() {
       .map((r) => {
         const meta = GAMES.find((g) => g.id === r.game) || { name: r.game, icon: "i-dice" };
         const win = r.payout > 0;
-        const sub = [timeText(r.createdAt), r.multiplier ? `${Number(r.multiplier).toFixed(2)}x` : "", r.status === "running" ? "в игре" : ""]
+        const sub = [timeText(r.createdAt), r.multiplier ? `${Number(r.multiplier).toFixed(2)}x` : "", r.demo ? "демо" : "", r.status === "running" ? "в игре" : ""]
           .filter(Boolean)
           .join(" · ");
         return `<div class="list-item">
@@ -2206,6 +2226,29 @@ $("#open-deposit").addEventListener("click", depositSheet);
 $("#open-withdraw").addEventListener("click", withdrawSheet);
 $("#chips-pill").addEventListener("click", () => setTab("wallet"));
 $("#coins-pill").addEventListener("click", () => setTab("wallet"));
+$("#demo-toggle").addEventListener("click", async (event) => {
+  const btn = event.currentTarget;
+  btn.disabled = true;
+  try {
+    const data = await api("/api/demo/toggle", { demo: !(S.data && S.data.demoMode) });
+    apply(data);
+    if (S.game) renderGame();
+    toast(S.data.demoMode ? "Демо-режим: играем на бесплатные фишки" : "Настоящий режим: игра на коины");
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("#demo-faucet").addEventListener("click", async () => {
+  try {
+    const data = await api("/api/wallet/faucet", {});
+    apply(data);
+    toast("Начислено 5000 демо-фишек");
+  } catch (error) {
+    toast(error.message);
+  }
+});
 $("#faucet").addEventListener("click", async () => {
   try {
     const data = await api("/api/wallet/faucet", {});
