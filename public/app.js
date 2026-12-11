@@ -1541,7 +1541,7 @@ async function depositSheet() {
     <div class="quick" id="deposit-presets">
       ${[100, 500, 1000, 2000].map((v) => `<button class="chipbtn" data-amount="${v}">${v}</button>`).join("")}
     </div>
-    <label class="field mt14"><span>Сумма, M</span><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${Number(cfg.minDeposit)}" value="${Number(cfg.minDeposit)}"></label>
+    <div class="textfield mt14"><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${Number(cfg.minDeposit)}" value="${Number(cfg.minDeposit)}" placeholder=" "><label for="deposit-amount">Сумма, M</label></div>
     <button class="btn btn-primary" id="deposit-go">Пополнить</button>
     <p class="sheet-note">Минимум ${cfg.minDeposit} M. Комиссия на вывод сейчас ${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}% и меняется каждый час. Следующее обновление: ${next}.</p>`
   );
@@ -1573,7 +1573,7 @@ async function withdrawSheet() {
     "Вывести в коины",
     `
     <p class="fine" style="margin-top:0">Фишки сгорают, коины зачисляются в кошелёк Margy ID. Комиссия сейчас <b>${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}%</b> и меняется каждый час (случайно 2–10%). Следующее обновление: <b>${next}</b>. Ставка фиксируется в момент создания заявки.</p>
-    <label class="field"><span>Сколько фишек</span><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${Number(cfg.minWithdraw)}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}"></label>
+    <div class="textfield"><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${Number(cfg.minWithdraw)}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}" placeholder=" "><label for="withdraw-amount">Сколько фишек</label></div>
     <div class="amount-preview"><span>Комиссия сейчас</span><b id="withdraw-fee">0</b></div>
     <div class="amount-preview"><span>Получишь</span><b id="withdraw-net">0</b></div>
     <button class="btn btn-primary" id="withdraw-go">Вывести</button>

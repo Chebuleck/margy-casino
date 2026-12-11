@@ -45,7 +45,7 @@
   <div id="mock-box" class="mock-box" hidden>
     <div class="mock-title">Демо-режим</div>
     <div class="mock-row">
-      <input id="mock-name" class="input" value="tester" maxlength="24" autocomplete="off" aria-label="Имя для демо-входа">
+      <div class="textfield" style="flex:1"><input id="mock-name" class="input" value="tester" maxlength="24" autocomplete="off" placeholder=" "><label for="mock-name">Имя</label></div>
       <button class="btn btn-tonal" id="mock-login">Войти</button>
     </div>
     <p class="fine">Тестовый режим без Margy ID. Коины ненастоящие.</p>
@@ -208,10 +208,10 @@
       </div>
       <div class="fair-card">
         <p>Каждый раунд считается из серверного и клиентского зерна. Серверный seed показывается после расчёта, хеш — до него.</p>
-        <label class="field">
-          <span>Клиентский seed</span>
-          <input id="client-seed" class="input" maxlength="64" autocomplete="off">
-        </label>
+        <div class="textfield">
+          <input id="client-seed" class="input" maxlength="64" autocomplete="off" placeholder=" ">
+          <label for="client-seed">Клиентский seed</label>
+        </div>
         <button class="btn btn-tonal" id="save-seed">Сохранить seed</button>
       </div>
       <div id="fair-last" class="fair-card"></div>
