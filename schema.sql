@@ -177,3 +177,32 @@ CREATE TABLE IF NOT EXISTS promo_redemptions (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (promo_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS pvp_matches (
+  id TEXT PRIMARY KEY,
+  game TEXT NOT NULL,
+  bet INTEGER NOT NULL,
+  rake_bps INTEGER NOT NULL DEFAULT 500,
+  creator_id TEXT NOT NULL,
+  joiner_id TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  state_json TEXT NOT NULL DEFAULT '{}',
+  server_seed TEXT DEFAULT '',
+  server_seed_hash TEXT DEFAULT '',
+  winner_id TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL DEFAULT 0,
+  finished_at INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_pvp_open ON pvp_matches(status, game, created_at);
+CREATE INDEX IF NOT EXISTS idx_pvp_creator ON pvp_matches(creator_id, status);
+
+CREATE TABLE IF NOT EXISTS pvp_queue (
+  user_id TEXT PRIMARY KEY,
+  game TEXT NOT NULL,
+  bet INTEGER NOT NULL,
+  choice TEXT DEFAULT 'heads',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pvp_queue ON pvp_queue(game, bet, created_at);

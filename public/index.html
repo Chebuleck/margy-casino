@@ -7,7 +7,7 @@
 <title>Слоты 67</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=6">
+<link rel="stylesheet" href="/style.css?v=7">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -160,11 +160,44 @@
     </section>
 
     <section class="tab" id="tab-social" hidden>
+      <h2 class="section-title">Арена 1 на 1</h2>
+      <div class="panel" id="pvp-arena">
+        <p style="margin:0 0 12px;color:var(--muted);font-size:12px">Оба ставят ставку — фишки уходят в банк дуэли. Комиссия та же динамическая, что и на вывод (<span id="pvp-fee-now">2–10%</span>), удерживается из банка сразу, как только второй игрок поставил. В демо-режиме арена недоступна.</p>
+        <div class="pvp-games" id="pvp-games">
+          <button type="button" class="chipbtn pvp-game-chip active" data-pvp-game="durak">Дурак</button>
+          <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="coinflip">Монетка</button>
+          <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="dice">Кубик</button>
+          <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="war">Война</button>
+        </div>
+        <div class="pvp-choice-row" id="pvp-choice-row" hidden>
+          <span style="color:var(--muted);font-size:12px">Твоя сторона:</span>
+          <button type="button" class="chipbtn pvp-choice-chip active" data-pvp-choice="heads">Орёл</button>
+          <button type="button" class="chipbtn pvp-choice-chip" data-pvp-choice="tails">Решка</button>
+        </div>
+        <div class="field" style="margin-bottom:6px"><span>Ставка, фишек</span></div>
+        <div class="bet-row">
+          <input class="bet-input" id="pvp-bet" type="number" inputmode="numeric" value="50" min="5" max="100">
+        </div>
+        <div class="quick">
+          <button type="button" class="chipbtn" data-pvp-quick="10">10</button>
+          <button type="button" class="chipbtn" data-pvp-quick="25">25</button>
+          <button type="button" class="chipbtn" data-pvp-quick="50">50</button>
+          <button type="button" class="chipbtn" data-pvp-quick="100">100</button>
+          <button type="button" class="chipbtn" data-pvp-quick="max">макс</button>
+        </div>
+        <md-filled-button class="btn btn-primary" id="pvp-create">Создать вызов</md-filled-button>
+        <md-filled-tonal-button class="btn btn-tonal" id="pvp-quick" style="width:100%;margin-top:8px">Быстрая игра</md-filled-tonal-button>
+        <div id="pvp-queue-box" hidden>
+          <div class="dur-status" id="pvp-queue-status">Ищем соперника…</div>
+          <div class="dur-actions"><md-outlined-button class="btn btn-outline btn-sm" id="pvp-queue-cancel">Выйти из очереди</md-outlined-button></div>
+        </div>
+        <div id="pvp-open-list" class="pvp-list"></div>
+        <div id="pvp-mine-list" class="pvp-list"></div>
+      </div>
       <h2 class="section-title">Рейтинг дня</h2>
       <div class="leaderboard-card" id="leaderboard-card"></div>
       <h2 class="section-title">Сейчас играют</h2>
       <div class="list" id="feed-list"></div>
-      <div class="soon-card">Игры 1 на 1 против живых игроков — скоро. Пока соревнуемся в рейтинге и смотрим, как играют другие.</div>
     </section>
 
     <section class="tab" id="tab-profile" hidden>
@@ -333,6 +366,15 @@
   <div id="game-body" class="game-body"></div>
 </section>
 
+<section id="pvp-screen" class="game-screen" hidden>
+  <header class="gamebar">
+    <md-icon-button class="iconbtn" id="pvp-back" aria-label="Назад к арене"><svg><use href="#i-back"/></svg></md-icon-button>
+    <div class="game-title" id="pvp-title">Дурак</div>
+    <div class="game-balance"><span id="pvp-pot">0</span><span class="dot chip-dot"></span></div>
+  </header>
+  <div id="pvp-body" class="game-body"></div>
+</section>
+
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-backdrop" data-close></div>
   <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
@@ -346,6 +388,6 @@
 </div>
 
 <script src="/md.js?v=1"></script>
-<script src="/app.js?v=6"></script>
+<script src="/app.js?v=7"></script>
 </body>
 </html>
