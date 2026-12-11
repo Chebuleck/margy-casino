@@ -378,13 +378,19 @@ async function creditChips(env, userId, amount) {
   );
 }
 
+function reservePct(app) {
+  const pct = Math.floor(Number(app && app.reserve_pct) || 50);
+  return Math.max(1, Math.min(100, pct));
+}
+
 async function availableCap(env, bet) {
   const cfg = config(env);
   const state = await reserveState(env);
   if (state.available < cfg.minBet) {
     throw new HttpError("Банк казино временно не принимает ставки", 409, "reserve");
   }
-  const cap = Math.min(cfg.maxWin, Math.floor(state.available * 0.5));
+  const pct = reservePct(await appRow(env));
+  const cap = Math.min(cfg.maxWin, Math.floor((state.available * pct) / 100));
   if (cap < bet) {
     throw new HttpError("Банк казино сейчас не покрывает такую ставку", 409, "reserve");
   }
@@ -675,7 +681,7 @@ async function statePayload(env, user, extra = {}) {
   const myRank = day.wagered > 0
     ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
     : null;
-  const effectiveMaxWin = Math.max(0, Math.min(cfg.maxWin, Math.floor(reserve.available * 0.5)));
+  const effectiveMaxWin = Math.max(0, Math.min(cfg.maxWin, Math.floor((reserve.available * reservePct(appRowNow)) / 100)));
 
   return {
     ok: true,
@@ -855,6 +861,7 @@ async function handleAdminPanel(env, user, url) {
         },
         allTime: { wagered: allTotals.wagered, won: allTotals.won, lost: allTotals.lost, feesCollected: feesCollected.total || 0 },
         openRounds: openRounds.n || 0,
+        reservePct: reservePct(appNow),
         paused: !!(appNow && appNow.paused),
         pauseText: (appNow && appNow.pause_text) || "",
         series,
@@ -890,6 +897,12 @@ async function adminFindUser(env, body) {
 async function handleAdminAction(env, user, body) {
   await requireAdmin(env, user);
   const action = String(body.action || "");
+  if (action === "reserve-pct") {
+    const pct = Math.max(1, Math.min(100, Math.floor(Number(body.pct) || 50)));
+    await q.run(env.DB, "UPDATE app SET reserve_pct = ? WHERE id = 1", pct);
+    await auditAdmin(env, user, action, "app", { pct });
+    return json({ ok: true });
+  }
   if (action === "pause") {
     const paused = body.paused ? 1 : 0;
     const text = String(body.text || "").trim().slice(0, 200);

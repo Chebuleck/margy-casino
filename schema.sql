@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS app (
   budget_cached INTEGER DEFAULT 0,
   budget_at INTEGER DEFAULT 0,
   paused INTEGER DEFAULT 0,
-  pause_text TEXT DEFAULT ''
+  pause_text TEXT DEFAULT '',
+  reserve_pct INTEGER DEFAULT 50
 );
 INSERT OR IGNORE INTO app (id, budget_local) VALUES (1, 0);
 

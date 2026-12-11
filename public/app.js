@@ -215,7 +215,7 @@ function renderAdmin(admin) {
   $("#admin-overview").innerHTML = [
     ["Бюджет банка", `${fmt(o.budget)} M`],
     ["Свободный резерв", `${fmt(o.reserve)} M`],
-    ["Доступно для ставок", `${fmt(o.available)} M`],
+    [`Доступно для ставок · ${o.reservePct || 50}%`, `${fmt(o.available)} M`],
     ["Фишки игроков", fmt(o.chips)],
     ["В очереди", `${fmt(o.pending)} M · ${o.queue}`],
     ["Игроков", fmt(o.users)],
@@ -232,7 +232,10 @@ function renderAdmin(admin) {
     ["Комиссия сейчас", `${((o.feeBps || 0) / 100).toFixed(0)}%`],
     ["Пауза", o.paused ? "ВКЛ" : "выкл"],
   ]
-    .map(([k, v]) => `<div class="stat"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`)
+    .map(([k, v]) => {
+      const clickable = k.startsWith("Доступно для ставок");
+      return `<div class="stat${clickable ? " clickable" : ""}"${clickable ? ` data-admin-action="reserve-pct" data-pct="${o.reservePct || 50}" title="Нажми, чтобы изменить процент резерва" role="button" tabindex="0"` : ""}><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`;
+    })
     .join("");
   const series = Array.isArray(o.series) ? o.series : [];
   const maxW = Math.max(1, ...series.map((d) => d.wagered || 0));
@@ -299,6 +302,20 @@ function renderAdmin(admin) {
 }
 
 async function adminAction(action, dataset, btnEl) {
+  if (action === "reserve-pct") {
+    const raw = prompt("Какой процент свободного резерва доступен для ставок? (1–100)", String(dataset.pct || 50));
+    if (raw === null) return;
+    const pct = Math.max(1, Math.min(100, Math.floor(Number(raw) || 50)));
+    try {
+      await api("/api/admin/action", { action: "reserve-pct", pct });
+      toast(`Доступно ${pct}% резерва`);
+    } catch (error) {
+      toast(error.message);
+    }
+    try { apply(await api("/api/state")); } catch {}
+    loadAdmin();
+    return;
+  }
   const body = { action };
   if (dataset.userId) body.userId = dataset.userId;
   if (action === "chips" && btnEl) {
@@ -1837,6 +1854,12 @@ $("#mock-login").addEventListener("click", async () => {
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#tab-admin").addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.classList?.contains("clickable")) {
+    event.preventDefault();
+    event.target.click();
+  }
+});
 $("#tab-admin").addEventListener("click", (event) => {
   const btn = event.target.closest("[data-admin-action]");
   if (btn) adminAction(btn.dataset.adminAction, btn.dataset, btn);

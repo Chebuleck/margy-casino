@@ -231,6 +231,9 @@ test("small bankroll caps payouts and rejects uncovered bets", async () => {
   await alice.post("/api/wallet/deposit", { amount: 1000, idem: "small-dep" });
   const before = await alice.get("/api/state");
   assert.equal(before.data.config.maxWin, 15);
+  sqlite.exec("UPDATE app SET reserve_pct = 100 WHERE id = 1");
+  assert.equal((await alice.get("/api/state")).data.config.maxWin, 30);
+  sqlite.exec("UPDATE app SET reserve_pct = 50 WHERE id = 1");
   const big = await alice.post("/api/games/slots", { bet: 100, idem: "small-big" });
   assert.equal(big.status, 409);
   const small = await alice.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "small-ok" });
@@ -270,6 +273,9 @@ test("admin panel is restricted to the configured Margy UID", async () => {
   assert.equal(pausedState.data.config.pauseText, "Технические работы");
   const blockedBet = await boss.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "adm-paused-bet" });
   assert.equal(blockedBet.status, 503);
+  await boss.post("/api/admin/action", { action: "reserve-pct", pct: 25 });
+  assert.equal((await boss.get("/api/admin/panel")).data.admin.overview.reservePct, 25);
+  await boss.post("/api/admin/action", { action: "reserve-pct", pct: 50 });
   await boss.post("/api/admin/action", { action: "pause", paused: false, text: "" });
   const resumed = await boss.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "adm-resumed-bet" });
   assert.equal(resumed.status, 200);

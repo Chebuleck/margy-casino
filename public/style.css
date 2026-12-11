@@ -656,3 +656,7 @@ body:has(.navbtn[data-tab="admin"]:not([hidden])) .navbtn{font-size:11px}
 .admin-delta{width:86px;padding:8px 10px;font-size:13px}
 .admin-filters select.input{appearance:auto}
 .li-main small{display:block}
+
+.stat.clickable{cursor:pointer;transition:border-color .2s var(--motion-ease),transform .12s var(--motion-ease)}
+.stat.clickable:hover{border-color:rgba(143,227,164,.45)}
+.stat.clickable:active{transform:scale(.98)}
