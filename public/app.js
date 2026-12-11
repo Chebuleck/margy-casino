@@ -54,8 +54,8 @@ class ApiError extends Error {
 async function api(path, body, method = "GET") {
   let response;
   const headers = body === undefined ? {} : { "Content-Type": "application/json" };
-  const storedToken = localStorage.getItem("sloty67_token");
-  if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
+  // Auth is the HttpOnly mc_session cookie (credentials: "same-origin"
+  // below). No Bearer token is kept in localStorage any more.
   try {
     const requestSignal =
       typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
@@ -824,11 +824,14 @@ function renderPvpOpen(matches) {
   if (!box) return;
   const rows = matches.filter((m) => !m.isCreator);
   box.innerHTML = rows.length
-    ? `<div class="panel-title" style="margin-top:14px">Открытые вызовы</div>` + rows.map((m) => `
+    ? `<div class="panel-title" style="margin-top:14px">Открытые вызовы</div>` + rows.map((m) => {
+        const side = m.game === "coinflip" && m.state?.choice ? ` · сторона соперника: ${m.state.choice === "tails" ? "Решка" : "Орёл"} · твоя — наоборот` : "";
+        return `
       <div class="pvp-row">
-        <div class="pvp-row-main"><b>${pvpNick(m.creator)}</b><span>${PVP_GAME_NAMES[m.game] || m.game} · ставка ${fmt(m.bet)} · банк ${fmt(m.pot)} (комиссия ${((m.rakeBps || 0) / 100).toFixed(0)}%)</span></div>
+        <div class="pvp-row-main"><b>${pvpNick(m.creator)}</b><span>${PVP_GAME_NAMES[m.game] || m.game} · ставка ${fmt(m.bet)} · банк ${fmt(m.pot)}${side}</span></div>
         <md-filled-tonal-button class="btn btn-tonal btn-sm" data-pvp-join="${escapeAttr(m.id)}">Принять</md-filled-tonal-button>
-      </div>`).join("")
+      </div>`;
+      }).join("")
     : `<div class="pvp-empty">Открытых вызовов нет — создай первый.</div>`;
 }
 function renderPvpMine(matches) {
@@ -888,7 +891,7 @@ async function pvpQuickPlay() {
     clearInterval(pvpUi.quickTimer);
     pvpUi.quickTimer = setInterval(async () => {
       try {
-        const s = await api("/api/pvp/queue/status");
+        const s = await api("/api/pvp/queue/poll", {});
         if (s.matched) { stopQueuePoll(); openPvp(s.match.id); return; }
         if (!s.queued) { stopQueuePoll(); toast("Соперник не нашёлся — попробуй ещё раз"); return; }
         if (st) st.textContent = `Ищем соперника… уже ${Math.floor((Date.now() - started) / 1000)}с`;
@@ -2530,9 +2533,11 @@ async function depositSheet() {
     if (amount < cfg.minDeposit) return toast(`Минимум ${cfg.minDeposit} M`);
     const button = $("#deposit-go");
     button.disabled = true;
+    const idemKey = `deposit:${amount}`;
     try {
-      const data = await api("/api/wallet/deposit", { amount, idem: crypto.randomUUID() });
+      const data = await api("/api/wallet/deposit", { amount, idem: intentIdem(idemKey) });
       apply(data);
+      clearIntentIdem(idemKey);
       closeSheet();
       toast(`Зачислено ${fmt(amount)} фишек`);
     } catch (error) {
@@ -2583,8 +2588,10 @@ async function withdrawSheet() {
         return;
       }
       apply(fresh);
-      const data = await api("/api/wallet/withdraw", { amount, idem: crypto.randomUUID() });
+      const idemKey = `withdraw:${amount}`;
+      const data = await api("/api/wallet/withdraw", { amount, idem: intentIdem(idemKey) });
       apply(data);
+      clearIntentIdem(idemKey);
       closeSheet();
       const wd = (data.withdrawals || [])[0];
       toast(wd && wd.status === "queued" ? `Заявка в очереди, позиция #${data.queuePosition || 1}` : `Выведено ${fmt(wd ? wd.coins : amount)} M`);
@@ -2797,7 +2804,31 @@ function escapeAttr(value) {
 }
 
 function escapeHtml(value) {
-  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function intentIdem(key) {
+  const storageKey = `sloty67_idem_${key}`;
+  try {
+    const existing = sessionStorage.getItem(storageKey);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(storageKey, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+function clearIntentIdem(key) {
+  try {
+    sessionStorage.removeItem(`sloty67_idem_${key}`);
+  } catch {}
 }
 
 function hex(bytes) {
@@ -2897,10 +2928,11 @@ async function init() {
   setTimeout(() => {
     if (!$("#boot").hidden && $("#login").hidden && $("#app").hidden) showLogin();
   }, 6000);
-  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
-  const authToken = hashParams.get("auth");
-  if (authToken) {
-    try { localStorage.setItem("sloty67_token", authToken); } catch {}
+  // Legacy cleanup: older builds stored the session token in
+  // localStorage and received it via the #auth= fragment. Drop both;
+  // the HttpOnly cookie (set at login) is the only credential now.
+  try { localStorage.removeItem("sloty67_token"); } catch {}
+  if (location.hash.includes("auth=")) {
     history.replaceState(null, "", location.pathname + location.search);
   }
   const errorParam = new URLSearchParams(location.search).get("error");

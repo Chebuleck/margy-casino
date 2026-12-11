@@ -166,6 +166,10 @@ export function durakPlay(state, userId, cardId) {
     throw new Error("Неверная фаза игры");
   }
   state.lastAction = `Ход: ${cardId}`;
+  if (!(state.deck && state.deck.length)) {
+    const ids = playersOf(state);
+    if (ids.length > 0 && ids.every((id) => handOf(state, id).length === 0)) checkEnd(state);
+  }
   return state;
 }
 

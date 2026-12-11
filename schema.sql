@@ -87,9 +87,17 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   idem TEXT UNIQUE,
   created_at INTEGER NOT NULL,
   paid_at INTEGER DEFAULT 0,
-  claimed_at INTEGER DEFAULT 0
+  claimed_at INTEGER DEFAULT 0,
+  grant_state TEXT DEFAULT '',
+  grant_attempts INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS withdrawals_queue ON withdrawals(status, created_at);
+
+CREATE TABLE IF NOT EXISTS counters (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  exposure_reserved INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO counters (id, exposure_reserved) VALUES (1, 0);
 
 CREATE TABLE IF NOT EXISTS ledger (
   id TEXT PRIMARY KEY,
@@ -153,7 +161,8 @@ CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at);
 
 CREATE TABLE IF NOT EXISTS oauth_states (
   state_hash TEXT PRIMARY KEY,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  browser_hash TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_states_at ON oauth_states(created_at);
 
@@ -193,7 +202,8 @@ CREATE TABLE IF NOT EXISTS pvp_matches (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL DEFAULT 0,
-  finished_at INTEGER DEFAULT 0
+  finished_at INTEGER DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_pvp_open ON pvp_matches(status, game, created_at);
 CREATE INDEX IF NOT EXISTS idx_pvp_creator ON pvp_matches(creator_id, status);
@@ -203,6 +213,7 @@ CREATE TABLE IF NOT EXISTS pvp_queue (
   game TEXT NOT NULL,
   bet INTEGER NOT NULL,
   choice TEXT DEFAULT 'heads',
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  heartbeat_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_pvp_queue ON pvp_queue(game, bet, created_at);

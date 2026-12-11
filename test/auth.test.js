@@ -1,0 +1,163 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createEnv } from "../local/env.mjs";
+import worker from "../src/index.js";
+import { sha256Hex } from "../src/fair.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const schemaPath = path.join(here, "..", "schema.sql");
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+// Real (non-mock) auth, but Margy ID pointed at a dead port so the code
+// exchange fails fast and deterministically with "Не удалось войти".
+function setup() {
+  return createEnv({
+    schemaPath,
+    overrides: { MOCK_MARGY: "0", MARGY_ID_URL: "http://127.0.0.1:1" },
+  });
+}
+
+async function call(env, url, headers = {}) {
+  return worker.fetch(new Request("http://local.test" + url, { headers }), env, {});
+}
+
+function setCookies(res) {
+  const raw = res.headers.get("Set-Cookie") || "";
+  return raw.split(", ").filter(Boolean);
+}
+
+async function seedState(env, state, browserHash = "") {
+  await env.DB.prepare(
+    "INSERT INTO oauth_states (state_hash, created_at, browser_hash) VALUES (?, ?, ?)"
+  )
+    .bind(await sha256Hex(state), nowSec(), browserHash)
+    .run();
+}
+
+test("auth/start (web) binds state to an HttpOnly mc_state cookie", async () => {
+  const { env, close } = setup();
+  const res = await call(env, "/auth/start");
+  assert.equal(res.status, 302);
+  const location = res.headers.get("Location");
+  const state = new URL(location).searchParams.get("state");
+  assert.ok(state && !state.endsWith(".app"));
+
+  const cookies = setCookies(res);
+  const mcState = cookies.find((c) => c.startsWith("mc_state="));
+  assert.ok(mcState, "mc_state cookie must be set");
+  assert.match(mcState, /HttpOnly/);
+  assert.match(mcState, /Path=\/auth/);
+  const nonce = decodeURIComponent(mcState.split(";")[0].slice("mc_state=".length));
+  assert.notEqual(nonce, state);
+
+  const row = await env.DB.prepare("SELECT * FROM oauth_states WHERE state_hash = ?")
+    .bind(await sha256Hex(state))
+    .first();
+  assert.ok(row);
+  assert.equal(row.browser_hash, await sha256Hex(nonce));
+  close();
+});
+
+test("auth/start?app=1 leaves the state unbound and sets no mc_state cookie", async () => {
+  const { env, close } = setup();
+  const res = await call(env, "/auth/start?app=1");
+  assert.equal(res.status, 302);
+  const state = new URL(res.headers.get("Location")).searchParams.get("state");
+  assert.ok(state.endsWith(".app"));
+  assert.ok(!setCookies(res).some((c) => c.startsWith("mc_state=")));
+
+  const row = await env.DB.prepare("SELECT * FROM oauth_states WHERE state_hash = ?")
+    .bind(await sha256Hex(state))
+    .first();
+  assert.ok(row);
+  assert.equal(row.browser_hash || "", "");
+  close();
+});
+
+test("auth/callback without the mc_state cookie is rejected (login CSRF) and consumes the state", async () => {
+  const { env, close } = setup();
+  const state = "web-state-no-cookie";
+  await seedState(env, state, await sha256Hex("right-nonce"));
+
+  const res = await call(env, `/auth/callback?code=abc&state=${state}`);
+  assert.equal(res.status, 302);
+  const location = res.headers.get("Location");
+  assert.match(location, /%D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0/); // Проверка состояния…
+  assert.ok(!/mc_session=/.test(res.headers.get("Set-Cookie") || ""));
+
+  // State was consumed even on failure: retrying with the right cookie fails too.
+  const retry = await call(env, `/auth/callback?code=abc&state=${state}`, {
+    Cookie: "mc_state=right-nonce",
+  });
+  assert.match(retry.headers.get("Location"), /%D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0/);
+  close();
+});
+
+test("auth/callback with a wrong mc_state cookie is rejected", async () => {
+  const { env, close } = setup();
+  const state = "web-state-wrong-cookie";
+  await seedState(env, state, await sha256Hex("right-nonce"));
+  const res = await call(env, `/auth/callback?code=abc&state=${state}`, {
+    Cookie: "mc_state=wrong-nonce",
+  });
+  assert.match(res.headers.get("Location"), /%D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0/);
+  close();
+});
+
+test("auth/callback with the right mc_state passes binding and never puts a session in the URL", async () => {
+  const { env, close } = setup();
+  const state = "web-state-right-cookie";
+  await seedState(env, state, await sha256Hex("right-nonce"));
+  const res = await call(env, `/auth/callback?code=abc&state=${state}`, {
+    Cookie: "mc_state=right-nonce",
+  });
+  const location = res.headers.get("Location");
+  // Binding passed -> failure is now at the (dead) Margy exchange, not at state check.
+  assert.match(decodeURIComponent(location), /Не удалось войти/);
+  assert.ok(!location.includes("#auth="), "session token must not be in the URL fragment");
+  close();
+});
+
+test("app state cannot be redeemed at the web callback", async () => {
+  const { env, close } = setup();
+  const state = "app-state-for-web.app";
+  await seedState(env, state, "");
+  const res = await call(env, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`, {
+    Cookie: "mc_state=anything",
+  });
+  assert.match(res.headers.get("Location"), /%D0%9F%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0/);
+  close();
+});
+
+test("web-bound state cannot be redeemed through /api/auth/code", async () => {
+  const { env, close } = setup();
+  const state = "bound-state.app";
+  await seedState(env, state, await sha256Hex("some-nonce"));
+  const res = await call(env, `/api/auth/code?code=abc&state=${state}`);
+  assert.match(decodeURIComponent(res.headers.get("Location")), /Ссылка входа устарела/);
+  close();
+});
+
+test("app state passes /api/auth/code binding and fails only at the Margy exchange, with no token in the URL", async () => {
+  const { env, close } = setup();
+  const state = "free-app-state.app";
+  await seedState(env, state, "");
+  const res = await call(env, `/api/auth/code?code=abc&state=${state}`);
+  const location = res.headers.get("Location");
+  assert.match(decodeURIComponent(location), /Не удалось войти/);
+  assert.ok(!location.includes("#auth="));
+  close();
+});
+
+test("mock login redirects to / with an HttpOnly cookie and no fragment token", async () => {
+  const { env, close } = createEnv({ schemaPath });
+  const res = await call(env, "/api/mock/login?user=alice");
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("Location"), "/");
+  const cookie = res.headers.get("Set-Cookie") || "";
+  assert.match(cookie, /^mc_session=/);
+  assert.match(cookie, /HttpOnly/);
+  close();
+});

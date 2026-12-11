@@ -37,6 +37,8 @@ function config(env) {
     maxWin: num(env.MAX_WIN, 2000),
     minDeposit: num(env.MIN_DEPOSIT, 50),
     minWithdraw: num(env.MIN_WITHDRAW, 50),
+    maxDeposit: Math.max(0, Math.floor(num(env.MAX_DEPOSIT, 10000000))),
+    maxWithdraw: Math.max(0, Math.floor(num(env.MAX_WITHDRAW, 10000000))),
     withdrawFeeBps: env.WITHDRAW_FEE_BPS === undefined ? null : num(env.WITHDRAW_FEE_BPS, 100),
     mock: env.MOCK_MARGY === "1",
     adminUids: String(env.ADMIN_UIDS || "")
@@ -66,8 +68,18 @@ function json(data, status = 200) {
 async function readJson(request) {
   const type = request.headers.get("Content-Type") || "";
   if (!type.includes("application/json")) throw new HttpError("Нужен JSON", 415, "content_type");
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body !== "object") throw new HttpError("Некорректное тело запроса", 400);
+  const MAX_BODY = 65536;
+  const declared = Number(request.headers.get("Content-Length") || 0);
+  if (declared > MAX_BODY) throw new HttpError("Тело запроса слишком большое", 413, "too_large");
+  const text = await request.text();
+  if (text.length > MAX_BODY) throw new HttpError("Тело запроса слишком большое", 413, "too_large");
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new HttpError("Некорректное тело запроса", 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return {};
   return body;
 }
 
@@ -139,8 +151,7 @@ async function requireUser(request, env) {
 }
 
 function clientIp(request) {
-  const forwarded = (request.headers.get("X-Forwarded-For") || "").split(",")[0].trim();
-  return request.headers.get("CF-Connecting-IP")?.trim() || forwarded || "unknown";
+  return request.headers.get("CF-Connecting-IP")?.trim() || "unknown";
 }
 
 async function enforceRate(env, key, limit, windowSec = 60) {
@@ -198,19 +209,25 @@ async function reserveState(env) {
   const pending =
     (await q.one(
       db,
-      "SELECT COALESCE(SUM(coins), 0) AS total FROM withdrawals WHERE status IN ('queued', 'processing')"
+      "SELECT COALESCE(SUM(coins), 0) AS total FROM withdrawals WHERE status IN ('queued', 'processing', 'review')"
+    )).total || 0;
+  const pvpEscrow =
+    (await q.one(
+      db,
+      "SELECT COALESCE(SUM(CASE WHEN status = 'open' THEN bet WHEN status = 'active' THEN bet * 2 ELSE 0 END), 0) AS total FROM pvp_matches"
     )).total || 0;
   const exposure =
     (await q.one(
       db,
       "SELECT COALESCE(SUM(max_payout), 0) AS total FROM rounds WHERE status IN ('running', 'settling') AND (demo = 0 OR demo IS NULL)"
     )).total || 0;
-  const obligations = chips + pending;
+  const obligations = chips + pending + pvpEscrow;
   const reserve = app.budget_local - obligations;
   return {
     budget: app.budget_local,
     chips,
     pending,
+    pvpEscrow,
     obligations,
     exposure,
     reserve,
@@ -403,6 +420,64 @@ async function availableCap(env, bet) {
   return cap;
 }
 
+// Atomic exposure reservation: budget minus every live obligation minus the
+// already-reserved exposure must cover the new round's max_payout. The
+// conditional UPDATE is the gate (checked via meta.changes before any batch).
+const EXPOSURE_FREE_SQL =
+  "COALESCE((SELECT budget_local FROM app WHERE id = 1), 0) - (SELECT COALESCE(SUM(chips), 0) FROM wallets) - " +
+  "(SELECT COALESCE(SUM(coins), 0) FROM withdrawals WHERE status IN ('queued', 'processing', 'review')) - " +
+  "(SELECT COALESCE(SUM(bet), 0) FROM pvp_matches WHERE status = 'open') - " +
+  "(SELECT COALESCE(SUM(bet * 2), 0) FROM pvp_matches WHERE status = 'active') - exposure_reserved";
+
+async function tryReserveExposure(env, desired) {
+  const amount = Math.max(0, Math.floor(desired || 0));
+  if (!amount) return 0;
+  await q.run(env.DB, "INSERT OR IGNORE INTO counters (id, exposure_reserved) VALUES (1, 0)");
+  const res = await q.run(
+    env.DB,
+    `UPDATE counters SET exposure_reserved = exposure_reserved + ? WHERE id = 1 AND (${EXPOSURE_FREE_SQL}) >= ?`,
+    amount,
+    amount
+  );
+  return res.meta && res.meta.changes === 1 ? amount : 0;
+}
+
+async function reserveExposure(env, desired, bet) {
+  const first = await tryReserveExposure(env, desired);
+  if (first) return first;
+  const state = await reserveState(env);
+  const retryDesired = Math.max(0, Math.floor(state.available || 0));
+  if (!retryDesired || retryDesired < bet) {
+    throw new HttpError("Банк казино сейчас не покрывает такую ставку", 409, "reserve");
+  }
+  const second = await tryReserveExposure(env, retryDesired);
+  if (!second) {
+    throw new HttpError("Банк казино сейчас не покрывает такую ставку", 409, "reserve");
+  }
+  return second;
+}
+
+async function releaseExposure(env, amount) {
+  const value = Math.max(0, Math.floor(amount || 0));
+  if (!value) return;
+  await q.run(env.DB, "UPDATE counters SET exposure_reserved = MAX(0, exposure_reserved - ?) WHERE id = 1", value);
+}
+
+async function reconcileExposureCounter(env) {
+  await q.run(env.DB, "INSERT OR IGNORE INTO counters (id, exposure_reserved) VALUES (1, 0)");
+  const row = await q.one(env.DB, "SELECT exposure_reserved FROM counters WHERE id = 1");
+  const sum =
+    (await q.one(
+      env.DB,
+      "SELECT COALESCE(SUM(max_payout), 0) AS total FROM rounds WHERE status IN ('running', 'settling') AND (demo = 0 OR demo IS NULL)"
+    )).total || 0;
+  const current = Math.max(0, Math.floor(row?.exposure_reserved || 0));
+  const target = Math.max(0, Math.floor(sum || 0));
+  if (current !== target) {
+    await q.run(env.DB, "UPDATE counters SET exposure_reserved = ? WHERE id = 1 AND exposure_reserved = ?", target, current);
+  }
+}
+
 function sanitizeRound(row) {
   const base = {
     id: row.id,
@@ -485,33 +560,57 @@ async function claimRound(env, roundId) {
 async function finalizeRound(env, round, payout, result, multiplier) {
   const db = env.DB;
   const t = nowSec();
-  const cap = Math.max(0, Math.floor(round.max_payout || 0));
+  // Callers claim first (running -> settling); re-read so bet/max_payout/
+  // bonus_used reflect later DB writes (e.g. blackjack double) and refuse
+  // to settle a round that is no longer ours to settle.
+  const fresh = await q.one(db, "SELECT * FROM rounds WHERE id = ?", round.id);
+  if (!fresh || fresh.status !== "settling") {
+    throw new HttpError("Игра уже завершена", 409);
+  }
+  const eff = fresh;
+  const cap = Math.max(0, Math.floor(eff.max_payout || 0));
   const finalPayout = Math.max(0, Math.min(Math.floor(payout), cap));
-  const bet = Math.floor(round.bet);
+  const bet = Math.floor(eff.bet);
   const won = Math.max(0, finalPayout - bet);
   const lost = Math.max(0, bet - finalPayout);
-  const bonusUsed = Math.max(0, Math.floor(round.bonus_used || 0));
-  const bonusCredit = !round.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
-  const realCredit = round.demo ? finalPayout : finalPayout - bonusCredit;
-  const walletCol = round.demo ? "demo_chips" : "chips";
+  const bonusUsed = Math.max(0, Math.floor(eff.bonus_used || 0));
+  const bonusCredit = !eff.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
+  const realCredit = eff.demo ? finalPayout : finalPayout - bonusCredit;
+  const walletCol = eff.demo ? "demo_chips" : "chips";
   const batch = [
     db.prepare(
-      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
-    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
+      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ? AND status = 'settling'"
+    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, eff.id),
     db.prepare(
       `UPDATE wallets SET ${walletCol} = ${walletCol} + ?, bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?`
-    ).bind(realCredit, bonusCredit, t, round.user_id),
+    ).bind(realCredit, bonusCredit, t, eff.user_id),
   ];
-  if (!round.demo) {
+  if (!eff.demo) {
     batch.push(
       db.prepare(
         `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
          ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`
-      ).bind(round.user_id, dayKey(), won, lost)
+      ).bind(eff.user_id, dayKey(), won, lost),
+      db.prepare(
+        "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'game_settle', ?, ?, ?, ?, ?)"
+      ).bind(
+        randomId(),
+        eff.user_id,
+        finalPayout - bet,
+        eff.id,
+        `bonus_used=${bonusUsed},bonus_credit=${bonusCredit},real_credit=${realCredit}`,
+        t,
+        `game:${eff.id}:settle`
+      )
     );
+    if (cap > 0) {
+      batch.push(
+        db.prepare("UPDATE counters SET exposure_reserved = MAX(0, exposure_reserved - ?) WHERE id = 1").bind(cap)
+      );
+    }
   }
   await db.batch(batch);
-  return { ...round, status: "settled", payout: finalPayout, result_json: JSON.stringify(result), multiplier, settled_at: t };
+  return { ...eff, status: "settled", payout: finalPayout, result_json: JSON.stringify(result), multiplier, settled_at: t };
 }
 
 async function settleStaleCrash(env, userId = "") {
@@ -553,6 +652,45 @@ async function settleStuckInstant(env) {
   }
 }
 
+async function settleStuckRounds(env) {
+  const rows =
+    (await q.all(
+      env.DB,
+      "SELECT * FROM rounds WHERE game IN ('blackjack', 'mines', 'hilo') AND status IN ('running', 'settling') AND created_at < ? LIMIT 20",
+      nowSec() - 600
+    )).results || [];
+  for (const row of rows) {
+    try {
+      // 'settling' rows are stale claims whose owner died after claiming;
+      // finalizeRound re-verifies the settling state before crediting.
+      if (row.status === "running" && !(await claimRound(env, row.id))) continue;
+      await finalizeRound(env, row, row.bet, { recovered: true, stuckRefund: true }, 1);
+    } catch {
+      continue;
+    }
+  }
+}
+
+async function settleCrashMissingPoint(env) {
+  const rows =
+    (await q.all(
+      env.DB,
+      "SELECT * FROM rounds WHERE game = 'crash' AND status IN ('running', 'settling') AND created_at < ? LIMIT 20",
+      nowSec() - 600
+    )).results || [];
+  for (const row of rows) {
+    let stored = {};
+    try { stored = JSON.parse(row.result_json || "{}"); } catch {}
+    if (Number(stored.crashPoint)) continue;
+    try {
+      if (row.status === "running" && !(await claimRound(env, row.id))) continue;
+      await finalizeRound(env, row, row.bet, { recovered: true, stuckRefund: true, missingCrashPoint: true }, 1);
+    } catch {
+      continue;
+    }
+  }
+}
+
 async function processQueue(env) {
   const cfg = config(env);
   for (let i = 0; i < 8; i++) {
@@ -563,6 +701,14 @@ async function processQueue(env) {
       "SELECT * FROM withdrawals WHERE status = 'queued' ORDER BY created_at ASC, rowid ASC LIMIT 1"
     );
     if (!row) return;
+    if (row.grant_state === "unknown") {
+      await q.run(
+        env.DB,
+        "UPDATE withdrawals SET status = 'review', error = 'grant_unknown: manual Margy reconciliation required' WHERE id = ? AND status = 'queued'",
+        row.id
+      );
+      continue;
+    }
     const claimed = await q.run(
       env.DB,
       "UPDATE withdrawals SET status = 'processing', claimed_at = ? WHERE id = ? AND status = 'queued'",
@@ -575,13 +721,19 @@ async function processQueue(env) {
       await q.run(env.DB, "UPDATE withdrawals SET status = 'review', error = 'no_user' WHERE id = ?", row.id);
       continue;
     }
+    const sentMark = await q.run(
+      env.DB,
+      "UPDATE withdrawals SET grant_state = 'sent', grant_attempts = COALESCE(grant_attempts, 0) + 1 WHERE id = ? AND status = 'processing'",
+      row.id
+    );
+    if (!sentMark.meta || sentMark.meta.changes !== 1) continue;
     try {
       const data = await coinGrant(env, user, row.coins, `wd:${row.id}`);
       const margin = Math.max(0, Number(row.fee) || 0);
       const ref = String(data.reference || data.id || data.tx || "");
       await env.DB.batch([
         env.DB.prepare(
-          "UPDATE withdrawals SET status = 'paid', paid_at = ?, margy_ref = ? WHERE id = ?"
+          "UPDATE withdrawals SET status = 'paid', grant_state = 'confirmed', paid_at = ?, margy_ref = ? WHERE id = ? AND status = 'processing'"
         ).bind(nowSec(), ref, row.id),
         env.DB.prepare(
           "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'withdraw', ?, ?, ?, ?, ?)"
@@ -604,7 +756,7 @@ async function processQueue(env) {
     } catch (error) {
       await q.run(
         env.DB,
-        "UPDATE withdrawals SET status = 'review', error = ? WHERE id = ?",
+        "UPDATE withdrawals SET status = 'review', grant_state = 'unknown', error = ? WHERE id = ?",
         String(error.message || error).slice(0, 200),
         row.id
       );
@@ -796,7 +948,7 @@ async function statePayload(env, user, extra = {}) {
     demoChips: wallet ? wallet.demo_chips || 0 : 0,
     bonusChips: wallet ? wallet.bonus_chips || 0 : 0,
     coins,
-    budget: reserve,
+    ...(isAdmin(env, fresh) || config(env).mock ? { budget: reserve } : {}),
     day,
     rounds: rounds.map(sanitizeRound),
     withdrawals,
@@ -810,7 +962,6 @@ async function statePayload(env, user, extra = {}) {
 
 async function handleState(env, user) {
   await syncBudget(env);
-  await processQueue(env);
   return statePayload(env, user);
 }
 
@@ -1071,9 +1222,15 @@ async function handleAdminAction(env, user, body) {
     if (!row) throw new HttpError("Заявка не найдена", 404);
     if (action === "withdraw-requeue") {
       if (row.status !== "review") throw new HttpError("Заявку можно вернуть в очередь только из review", 409);
+      if (row.grant_state === "unknown" || row.grant_state === "sent") {
+        throw new HttpError(
+          "Исход гранта Margy неопределён: сверьте баланс Margy вручную и оплатите через withdraw-pay с force:true",
+          409
+        );
+      }
       const requeued = await q.run(
         env.DB,
-        "UPDATE withdrawals SET status = 'queued', error = NULL WHERE id = ? AND status = 'review'",
+        "UPDATE withdrawals SET status = 'queued', grant_state = '', error = NULL WHERE id = ? AND status = 'review' AND COALESCE(grant_state, '') NOT IN ('unknown', 'sent')",
         id
       );
       if (!requeued.meta.changes) throw new HttpError("Статус заявки уже изменился", 409);
@@ -1091,6 +1248,12 @@ async function handleAdminAction(env, user, body) {
       await auditAdmin(env, user, action, id, { chips: row.chips });
       return json({ ok: true });
     }
+    if (row.grant_state === "unknown" && !body.force) {
+      throw new HttpError(
+        "Исход гранта Margy неопределён: сверьте баланс Margy вручную; повторная выплата только с force:true",
+        409
+      );
+    }
     const claimed = await q.run(
       env.DB,
       "UPDATE withdrawals SET status = 'processing' WHERE id = ? AND status IN ('queued', 'review')",
@@ -1098,40 +1261,67 @@ async function handleAdminAction(env, user, body) {
     );
     if (!claimed.meta.changes) throw new HttpError("Заявку уже обрабатывают или она закрыта", 409);
     const owner = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", row.user_id);
+    const freshRow = await q.one(env.DB, "SELECT grant_state FROM withdrawals WHERE id = ?", id);
+    if (freshRow && freshRow.grant_state === "unknown" && !body.force) {
+      await q.run(env.DB, "UPDATE withdrawals SET status = 'review' WHERE id = ? AND status = 'processing'", id);
+      throw new HttpError(
+        "Исход гранта Margy неопределён: сверьте баланс Margy вручную; повторная выплата только с force:true",
+        409
+      );
+    }
+    const sentMark = await q.run(
+      env.DB,
+      "UPDATE withdrawals SET grant_state = 'sent', grant_attempts = COALESCE(grant_attempts, 0) + 1 WHERE id = ? AND status = 'processing'",
+      id
+    );
+    if (!sentMark.meta || sentMark.meta.changes !== 1) {
+      throw new HttpError("Заявку уже обрабатывают или она закрыта", 409);
+    }
+    let grantData;
     try {
-      await coinGrant(env, owner, row.coins, `wd:${row.id}`);
+      grantData = await coinGrant(env, owner, row.coins, `wd:${row.id}`);
     } catch (error) {
       await q.run(
         env.DB,
-        "UPDATE withdrawals SET status = 'review', error = ? WHERE id = ?",
+        "UPDATE withdrawals SET status = 'review', grant_state = 'unknown', error = ? WHERE id = ?",
         String(error.message || error).slice(0, 200),
         id
       );
       throw new HttpError("Margy отклонил выплату: " + String(error.message || error).slice(0, 160), 502);
     }
+    const ref = String((grantData && (grantData.reference || grantData.id || grantData.tx)) || row.margy_ref || "");
     const t = nowSec();
     await env.DB.batch([
-      env.DB.prepare("UPDATE withdrawals SET status = 'paid', paid_at = ?, error = NULL WHERE id = ?").bind(t, id),
+      env.DB.prepare(
+        "UPDATE withdrawals SET status = 'paid', grant_state = 'confirmed', paid_at = ?, margy_ref = ?, error = NULL WHERE id = ? AND status = 'processing'"
+      ).bind(t, ref, id),
       env.DB.prepare("UPDATE app SET budget_local = budget_local - ? WHERE id = 1").bind(row.coins),
     ]);
-    await auditAdmin(env, user, action, id, { coins: row.coins });
+    await auditAdmin(env, user, action, id, { coins: row.coins, force: !!body.force });
     return json({ ok: true });
   }
   if (action === "deposit-paid" || action === "deposit-failed") {
     const depId = String(body.depositId || "");
     const dep = await q.one(env.DB, "SELECT * FROM deposits WHERE id = ?", depId);
     if (!dep) throw new HttpError("Депозит не найден", 404);
-    if (dep.status !== "review" && dep.status !== "pending") {
-      throw new HttpError("Депозит уже закрыт", 409);
-    }
     if (action === "deposit-failed") {
-      await q.run(env.DB, "UPDATE deposits SET status = 'failed' WHERE id = ?", depId);
+      const failed = await q.run(
+        env.DB,
+        "UPDATE deposits SET status = 'failed' WHERE id = ? AND status IN ('review', 'pending')",
+        depId
+      );
+      if (!failed.meta || failed.meta.changes !== 1) throw new HttpError("Депозит уже закрыт", 409);
       await auditAdmin(env, user, action, depId, { coins: dep.coins });
       return json({ ok: true });
     }
     await ensureWallet(env, dep.user_id);
+    const claimedDep = await q.run(
+      env.DB,
+      "UPDATE deposits SET status = 'paid' WHERE id = ? AND status IN ('review', 'pending')",
+      depId
+    );
+    if (!claimedDep.meta || claimedDep.meta.changes !== 1) throw new HttpError("Депозит уже закрыт", 409);
     await env.DB.batch([
-      env.DB.prepare("UPDATE deposits SET status = 'paid' WHERE id = ?").bind(depId),
       env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
         dep.coins,
         nowSec(),
@@ -1193,11 +1383,61 @@ async function pvpCurrentRakeBps(env) {
 }
 const PVP_OPEN_TTL = 600;
 
+async function pvpGate(env, user, bet) {
+  const app = await appRow(env);
+  if (app && app.paused) {
+    throw new HttpError(app.pause_text || "Казино временно на паузе", 503, "paused");
+  }
+  if (user.self_exclude_until && nowSec() < user.self_exclude_until) {
+    throw new HttpError("Вы поставили паузу. Загляните позже", 403, "self_excluded");
+  }
+  await checkDaily(env, user.id, bet);
+}
+
+async function pvpRecordWonLost(env, userId, won, lost) {
+  if (!userId || (!won && !lost)) return;
+  await q.run(
+    env.DB,
+    `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
+     ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`,
+    userId,
+    dayKey(),
+    won,
+    lost
+  );
+}
+
+async function pvpCasState(env, match, stateJson) {
+  const readVersion = Number(match.version || 0);
+  const t = nowSec();
+  const upd = await q.run(
+    env.DB,
+    "UPDATE pvp_matches SET state_json = ?, version = version + 1, updated_at = ? WHERE id = ? AND status = 'active' AND version = ?",
+    stateJson,
+    t,
+    match.id,
+    readVersion
+  );
+  if (!upd.meta || upd.meta.changes !== 1) return false;
+  match.state_json = stateJson;
+  match.version = readVersion + 1;
+  match.updated_at = t;
+  return true;
+}
+
 async function pvpDebitStake(env, user, bet, matchId) {
   await ensureWallet(env, user.id);
   const t = nowSec();
   const upd = await q.run(env.DB, "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND chips >= ?", bet, t, user.id, bet);
   if (!upd.meta || upd.meta.changes !== 1) throw new HttpError("Не хватает фишек для ставки", 400);
+  await q.run(
+    env.DB,
+    `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, ?, 0, 0)
+     ON CONFLICT(user_id, day) DO UPDATE SET wagered = wagered + excluded.wagered`,
+    user.id,
+    dayKey(),
+    bet
+  );
   await q.run(
     env.DB,
     "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'pvp_stake', ?, ?, 'Ставка PvP', ?, ?)",
@@ -1206,35 +1446,53 @@ async function pvpDebitStake(env, user, bet, matchId) {
 }
 
 async function pvpCredit(env, userId, amount, matchId, kind) {
-  if (!amount) return;
+  if (!(amount > 0)) return false;
   const t = nowSec();
   await ensureWallet(env, userId);
-  await q.run(env.DB, "UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?", amount, t, userId);
   const idem = kind === "pvp_win" ? `pvp-win:${matchId}` : `pvp-refund:${matchId}:${userId}`;
-  await q.run(
-    env.DB,
-    "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    randomId(), userId, kind, amount, matchId, kind === "pvp_win" ? "Выигрыш PvP" : "Возврат ставки PvP", t, idem
-  );
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(
+        randomId(), userId, kind, amount, matchId, kind === "pvp_win" ? "Выигрыш PvP" : "Возврат ставки PvP", t, idem
+      ),
+      env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(amount, t, userId),
+    ]);
+    return true;
+  } catch {
+    // Plain INSERT rolled the batch back on an idem conflict: already credited.
+    return false;
+  }
 }
 
 async function pvpSettle(env, match, winnerId) {
   const t = nowSec();
+  let effectiveWinner = winnerId || "";
+  if (
+    effectiveWinner &&
+    effectiveWinner !== "draw" &&
+    String(effectiveWinner) !== String(match.creator_id) &&
+    String(effectiveWinner) !== String(match.joiner_id || "")
+  ) {
+    effectiveWinner = "draw";
+  }
   const upd = await q.run(
     env.DB,
     "UPDATE pvp_matches SET status = 'finished', winner_id = ?, finished_at = ?, updated_at = ? WHERE id = ? AND status = 'active'",
-    winnerId || "", t, t, match.id
+    effectiveWinner, t, t, match.id
   );
   if (!upd.meta || upd.meta.changes !== 1) return false;
-  if (!winnerId || winnerId === "draw") {
+  if (!effectiveWinner || effectiveWinner === "draw") {
     await pvpCredit(env, match.creator_id, match.bet, match.id, "pvp_refund");
     if (match.joiner_id) await pvpCredit(env, match.joiner_id, match.bet, match.id, "pvp_refund");
     return true;
   }
   const pot = match.bet * 2;
   const rake = Math.floor((pot * match.rake_bps) / 10000);
-  await pvpCredit(env, winnerId, pot - rake, match.id, "pvp_win");
-  if (rake > 0) await q.run(env.DB, "UPDATE app SET budget_local = budget_local + ? WHERE id = 1", rake);
+  const payout = pot - rake;
+  await pvpCredit(env, effectiveWinner, payout, match.id, "pvp_win");
+  await pvpRecordWonLost(env, effectiveWinner, Math.max(0, payout - match.bet), 0);
+  const loserId = String(effectiveWinner) === String(match.creator_id) ? match.joiner_id : match.creator_id;
+  if (loserId) await pvpRecordWonLost(env, loserId, 0, match.bet);
   return true;
 }
 
@@ -1256,21 +1514,36 @@ function pvpParseState(match) {
 }
 
 async function pvpApplyTimeouts(env, match) {
-  if (match.status !== "active" || match.game !== "durak") return match;
-  const st = pvpParseState(match);
-  if (st.finished || !st.deadline || nowSec() <= st.deadline) return match;
-  durakTimeout(st);
-  if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
-  const t = nowSec();
-  await q.run(env.DB, "UPDATE pvp_matches SET state_json = ?, updated_at = ? WHERE id = ? AND status = 'active'", JSON.stringify(st), t, match.id);
-  match.state_json = JSON.stringify(st);
-  match.updated_at = t;
-  if (st.finished) {
-    await pvpSettle(env, match, st.winnerId);
-    match.status = "finished";
-    match.winner_id = st.winnerId;
+  let current = match;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!current || current.status !== "active" || current.game !== "durak") return current;
+    const st = pvpParseState(current);
+    if (st.finished || !st.deadline || nowSec() <= st.deadline) return current;
+    durakTimeout(st);
+    if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
+    if (await pvpCasState(env, current, JSON.stringify(st))) {
+      if (st.finished) {
+        await pvpSettle(env, current, st.winnerId);
+        current.status = "finished";
+        current.winner_id = st.winnerId;
+      }
+      return current;
+    }
+    if (attempt === 0) {
+      const fresh = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", current.id).catch(() => null);
+      if (!fresh) return current;
+      current = fresh;
+    }
   }
-  return match;
+  return current;
+}
+
+async function pvpCronDurakSweep(env) {
+  const rows = await q.all(env.DB, "SELECT id FROM pvp_matches WHERE status = 'active' AND game = 'durak' LIMIT 50");
+  for (const r of rows.results || []) {
+    const m = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", r.id);
+    if (m) await pvpApplyTimeouts(env, m).catch(() => {});
+  }
 }
 
 async function pvpPublicPlayers(env, match) {
@@ -1284,17 +1557,18 @@ async function pvpPublicPlayers(env, match) {
   return out;
 }
 
-function pvpDurakView(st, viewerId, finished) {
+function pvpDurakView(st, viewerId, finished, isParticipant) {
   const oppId = String(viewerId) === String(st.creatorId) ? st.joinerId : st.creatorId;
   const mine = st.hands?.[viewerId] || st.hands?.[String(viewerId)] || [];
   const opp = st.hands?.[oppId] || [];
+  const participant = !!isParticipant;
   return {
     trumpSuit: st.trumpSuit,
     trumpCard: st.trumpCard,
     deckCount: (st.deck || []).length,
-    myCards: [...mine],
+    myCards: participant ? [...mine] : [],
     oppCardCount: opp.length,
-    oppCards: finished ? opp : null,
+    oppCards: participant && finished ? opp : null,
     table: st.table || [],
     phase: st.phase,
     turnIsMe: String(st.turn) === String(viewerId),
@@ -1303,7 +1577,7 @@ function pvpDurakView(st, viewerId, finished) {
     finished: !!st.finished,
     winnerId: st.winnerId || "",
     lastAction: st.lastAction || "",
-    legal: finished ? null : durakLegalMoves(st, viewerId),
+    legal: finished ? null : participant ? durakLegalMoves(st, viewerId) : { playable: [], canBita: false, canTake: false },
   };
 }
 
@@ -1311,6 +1585,7 @@ async function pvpView(env, match, viewer) {
   const players = await pvpPublicPlayers(env, match);
   const st = pvpParseState(match);
   const finished = match.status === "finished";
+  const isParticipant = String(viewer.id) === String(match.creator_id) || String(viewer.id) === String(match.joiner_id || "");
   return {
     id: match.id,
     game: match.game,
@@ -1329,7 +1604,7 @@ async function pvpView(env, match, viewer) {
     finishedAt: match.finished_at || 0,
     seedHash: match.server_seed_hash || "",
     serverSeed: finished ? match.server_seed || "" : "",
-    state: match.game === "durak" ? pvpDurakView(st, viewer.id, finished) : st,
+    state: match.game === "durak" ? pvpDurakView(st, viewer.id, finished, isParticipant) : st,
   };
 }
 
@@ -1345,18 +1620,20 @@ function pvpValidateBetGame(env, body) {
   return { game, bet, choice: body.choice === "tails" ? "tails" : "heads" };
 }
 
-async function pvpTryMatch(env, me, game, bet) {
+async function pvpTryMatch(env, me, game, bet, myChoice) {
   const t = nowSec();
+  const mySide = myChoice === "tails" ? "tails" : "heads";
+  const isCoinflip = game === "coinflip";
   const opp = await q.one(
     env.DB,
-    "SELECT * FROM pvp_queue WHERE game = ? AND bet = ? AND user_id != ? AND created_at > ? ORDER BY created_at ASC LIMIT 1",
-    game, bet, me.id, t - PVP_QUEUE_TTL
+    `SELECT * FROM pvp_queue WHERE game = ? AND bet = ? AND user_id != ? AND heartbeat_at > ?${isCoinflip ? " AND choice != ?" : ""} ORDER BY created_at ASC LIMIT 1`,
+    ...(isCoinflip ? [game, bet, me.id, t - 20, mySide] : [game, bet, me.id, t - 20])
   );
   if (!opp) return null;
   const claim = await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ? AND created_at = ?", opp.user_id, opp.created_at);
   if (!claim.meta || claim.meta.changes !== 1) return null;
   const requeueOpp = () =>
-    q.run(env.DB, "INSERT OR IGNORE INTO pvp_queue (user_id, game, bet, choice, created_at) VALUES (?, ?, ?, ?, ?)", opp.user_id, opp.game, opp.bet, opp.choice, opp.created_at).catch(() => {});
+    q.run(env.DB, "INSERT OR IGNORE INTO pvp_queue (user_id, game, bet, choice, created_at, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?)", opp.user_id, opp.game, opp.bet, opp.choice, opp.created_at, nowSec()).catch(() => {});
   const id = randomId();
   const seed = randomHex(32);
   const seedHash = await sha256Hex(seed);
@@ -1378,12 +1655,20 @@ async function pvpTryMatch(env, me, game, bet) {
     await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ?", me.id);
     return view;
   } catch (e) {
-    // handlePvpJoin already refunded both stakes if it got that far; if the
-    // match row was never created, refund the opponent's stake here.
-    const row = await q.one(env.DB, "SELECT status FROM pvp_matches WHERE id = ?", id).catch(() => null);
-    if (!row) await pvpCredit(env, opp.user_id, bet, id, "pvp_refund").catch(() => {});
+    // handlePvpJoin may have refunded both stakes if it got that far and
+    // cancelled the match. If the row was never created, refund the
+    // opponent here. If it is still open (opponent debited, join failed
+    // before activation), cancel+refund it FIRST and only then requeue.
+    const row = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id).catch(() => null);
+    let requeue = false;
+    if (!row) {
+      await pvpCredit(env, opp.user_id, bet, id, "pvp_refund").catch(() => {});
+      requeue = true;
+    } else if (row.status === "open") {
+      requeue = !!(await pvpCancelOpen(env, row).catch(() => false));
+    }
     await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ?", me.id);
-    await requeueOpp();
+    if (requeue) await requeueOpp();
     if (e && e.status) throw e;
     return null;
   }
@@ -1392,39 +1677,65 @@ async function pvpTryMatch(env, me, game, bet) {
 async function handlePvpQueue(env, user, body) {
   if (user.demo_mode) throw new HttpError("В демо-режиме PvP недоступен — выключи демо", 400);
   const { game, bet, choice } = pvpValidateBetGame(env, body);
+  await pvpGate(env, user, bet);
   await ensureWallet(env, user.id);
   const wallet = await q.one(env.DB, "SELECT chips FROM wallets WHERE user_id = ?", user.id);
   if (!wallet || wallet.chips < bet) throw new HttpError("Не хватает фишек для ставки", 400);
   const t = nowSec();
-  await q.run(env.DB, "DELETE FROM pvp_queue WHERE created_at <= ?", t - PVP_QUEUE_TTL);
   await q.run(
     env.DB,
-    "INSERT INTO pvp_queue (user_id, game, bet, choice, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET game = excluded.game, bet = excluded.bet, choice = excluded.choice, created_at = excluded.created_at",
-    user.id, game, bet, choice, t
+    "DELETE FROM pvp_queue WHERE (heartbeat_at > 0 AND heartbeat_at <= ?) OR (heartbeat_at = 0 AND created_at <= ?)",
+    t - 20,
+    t - PVP_QUEUE_TTL
   );
-  const view = await pvpTryMatch(env, user, game, bet);
+  await q.run(
+    env.DB,
+    "INSERT INTO pvp_queue (user_id, game, bet, choice, created_at, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET game = excluded.game, bet = excluded.bet, choice = excluded.choice, created_at = excluded.created_at, heartbeat_at = excluded.heartbeat_at",
+    user.id, game, bet, choice, t, t
+  );
+  const view = await pvpTryMatch(env, user, game, bet, choice);
   if (view) return { matched: true, match: view };
   return { matched: false, queued: true, since: t, feeBps: await pvpCurrentRakeBps(env) };
 }
 
-async function handlePvpQueueStatus(env, user) {
-  const t = nowSec();
-  const row = await q.one(env.DB, "SELECT * FROM pvp_queue WHERE user_id = ?", user.id);
-  if (row && row.created_at > t - PVP_QUEUE_TTL) {
-    const view = await pvpTryMatch(env, user, row.game, row.bet);
-    if (view) return { matched: true, match: view };
-    return { matched: false, queued: true, since: row.created_at };
-  }
-  if (row) await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ? AND created_at = ?", user.id, row.created_at);
+async function pvpRecentView(env, user, t) {
   const recent = await q.one(
     env.DB,
     "SELECT id FROM pvp_matches WHERE (creator_id = ? OR joiner_id = ?) AND created_at > ? ORDER BY created_at DESC LIMIT 1",
     user.id, user.id, t - 120
   );
-  if (recent) {
-    const match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", recent.id);
-    if (match) return { matched: true, match: await pvpView(env, match, user) };
+  if (!recent) return null;
+  const match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", recent.id);
+  return match ? pvpView(env, match, user) : null;
+}
+
+function pvpQueueFresh(row, t) {
+  const hb = Number(row.heartbeat_at || 0);
+  return hb > t - 20 || (!hb && row.created_at > t - PVP_QUEUE_TTL);
+}
+
+async function handlePvpQueueStatus(env, user) {
+  const t = nowSec();
+  const row = await q.one(env.DB, "SELECT * FROM pvp_queue WHERE user_id = ?", user.id);
+  if (row && pvpQueueFresh(row, t)) {
+    return { matched: false, queued: true, since: row.created_at };
   }
+  const view = await pvpRecentView(env, user, t);
+  if (view) return { matched: true, match: view };
+  return { matched: false, queued: false };
+}
+
+async function handlePvpQueuePoll(env, user) {
+  const t = nowSec();
+  const row = await q.one(env.DB, "SELECT * FROM pvp_queue WHERE user_id = ?", user.id);
+  if (row && pvpQueueFresh(row, t)) {
+    await q.run(env.DB, "UPDATE pvp_queue SET heartbeat_at = ? WHERE user_id = ?", t, user.id);
+    const view = await pvpTryMatch(env, user, row.game, row.bet, row.choice);
+    if (view) return { matched: true, match: view };
+    return { matched: false, queued: true, since: row.created_at };
+  }
+  const view = await pvpRecentView(env, user, t);
+  if (view) return { matched: true, match: view };
   return { matched: false, queued: false };
 }
 
@@ -1441,6 +1752,14 @@ async function handlePvpCreate(env, user, body) {
   const bet = Math.floor(Number(body.bet));
   if (!Number.isFinite(bet) || bet < cfg.minBet) throw new HttpError(`Минимальная ставка — ${cfg.minBet} фишек`, 400);
   if (bet > cfg.maxBet) throw new HttpError(`Максимальная ставка — ${cfg.maxBet} фишек`, 400);
+  await pvpGate(env, user, bet);
+  const openCount = await q.one(
+    env.DB,
+    "SELECT COUNT(*) AS n FROM pvp_matches WHERE creator_id = ? AND status = 'open' AND (expires_at = 0 OR expires_at > ?)",
+    user.id,
+    nowSec()
+  );
+  if (openCount && Number(openCount.n || 0) >= 5) throw new HttpError("Слишком много открытых вызовов", 400);
   const state = game === "coinflip" ? { choice: body.choice === "tails" ? "tails" : "heads" } : {};
   const seed = randomHex(32);
   const seedHash = await sha256Hex(seed);
@@ -1509,6 +1828,7 @@ async function handlePvpJoin(env, user, id) {
   }
   if (match.status !== "open") throw new HttpError("Вызов уже занят или закрыт", 400);
   if (String(user.id) === String(match.creator_id)) throw new HttpError("Нельзя играть с самим собой", 400);
+  await pvpGate(env, user, match.bet);
   await pvpDebitStake(env, user, match.bet, id);
   const t = nowSec();
   const upd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'active', joiner_id = ?, updated_at = ? WHERE id = ? AND status = 'open'", user.id, t, id);
@@ -1528,31 +1848,27 @@ async function handlePvpJoin(env, user, id) {
       const result = resolveCoinflip(floats[0]);
       const winnerId = result === st0.choice ? match.creator_id : user.id;
       const st = { choice: st0.choice, result };
-      await q.run(env.DB, "UPDATE pvp_matches SET state_json = ? WHERE id = ?", JSON.stringify(st), id);
-      match.state_json = JSON.stringify(st);
+      if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, winnerId);
     } else if (match.game === "dice") {
       const floats = await floatStream(seed, `${id}:dice`, 0, 64);
       const res = playDiceDuel(match.creator_id, user.id, pvpFloatIter(floats));
       const last = res.pairs[res.pairs.length - 1];
       const st = { pairs: res.pairs.length, creatorRoll: last.creator, joinerRoll: last.joiner };
-      await q.run(env.DB, "UPDATE pvp_matches SET state_json = ? WHERE id = ?", JSON.stringify(st), id);
-      match.state_json = JSON.stringify(st);
+      if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, res.winnerId);
     } else if (match.game === "war") {
       const fa = await floatStream(seed, `${id}:warA`, 0, 64);
       const fb = await floatStream(seed, `${id}:warB`, 0, 64);
       const res = playWar(match.creator_id, user.id, pvpFloatIter(fa), pvpFloatIter(fb));
       const st = { creatorCard: res.creatorCard, joinerCard: res.joinerCard, pairs: res.pairs };
-      await q.run(env.DB, "UPDATE pvp_matches SET state_json = ? WHERE id = ?", JSON.stringify(st), id);
-      match.state_json = JSON.stringify(st);
+      if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, res.winnerId);
     } else if (match.game === "durak") {
       const floats = await floatStream(seed, `${id}:durak`, 0, 64);
       const st = createDurakGame({ creatorId: match.creator_id, joinerId: user.id, rng: pvpFloatIter(floats) });
       st.deadline = nowSec() + PVP_MOVE_SECONDS;
-      await q.run(env.DB, "UPDATE pvp_matches SET state_json = ? WHERE id = ?", JSON.stringify(st), id);
-      match.state_json = JSON.stringify(st);
+      if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
     }
   } catch (e) {
     const cancelUpd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'active'", nowSec(), id).catch(() => null);
@@ -1583,24 +1899,31 @@ async function handlePvpMove(env, user, id, body) {
   if (match.status !== "active") throw new HttpError("Матч не идёт", 400);
   const isPart = String(user.id) === String(match.creator_id) || String(user.id) === String(match.joiner_id);
   if (!isPart) throw new HttpError("Вы не участник матча", 403);
-  match = await pvpApplyTimeouts(env, match);
-  if (match.status !== "active") throw new HttpError("Матч завершён", 400);
-  const st = pvpParseState(match);
   const action = String(body.action || "");
-  try {
-    if (action === "play") durakPlay(st, user.id, String(body.card || ""));
-    else if (action === "bita") durakBita(st, user.id);
-    else if (action === "take") durakTake(st, user.id);
-    else throw new Error("Неизвестное действие");
-  } catch (e) {
-    throw new HttpError(e.message || "Недопустимый ход", 400);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    match = await pvpApplyTimeouts(env, match);
+    if (!match || match.status !== "active") throw new HttpError("Матч завершён", 400);
+    const st = pvpParseState(match);
+    try {
+      if (action === "play") durakPlay(st, user.id, String(body.card || ""));
+      else if (action === "bita") durakBita(st, user.id);
+      else if (action === "take") durakTake(st, user.id);
+      else throw new Error("Неизвестное действие");
+    } catch (e) {
+      throw new HttpError(e.message || "Недопустимый ход", 400);
+    }
+    if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
+    if (await pvpCasState(env, match, JSON.stringify(st))) {
+      if (st.finished) await pvpSettle(env, match, st.winnerId);
+      match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);
+      return pvpView(env, match, user);
+    }
+    if (attempt === 0) {
+      match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);
+      if (!match) throw new HttpError("Матч не найден", 404);
+    }
   }
-  if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
-  await q.run(env.DB, "UPDATE pvp_matches SET state_json = ?, updated_at = ? WHERE id = ? AND status = 'active'", JSON.stringify(st), nowSec(), id);
-  match.state_json = JSON.stringify(st);
-  if (st.finished) await pvpSettle(env, match, st.winnerId);
-  match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);
-  return pvpView(env, match, user);
+  throw new HttpError("Состояние матча изменилось", 409);
 }
 
 async function handlePromoRedeem(env, user, body) {
@@ -1616,36 +1939,53 @@ async function handlePromoRedeem(env, user, body) {
   );
   if (!promo) throw new HttpError("Промокод не найден, истёк или закончился", 400);
   const t = nowSec();
-  // One redemption per account: claim the (promo_id, user_id) row atomically.
-  // INSERT OR IGNORE loses the race for a repeat redeem (changes = 0); the
-  // global used_count increment above is then rolled back.
-  const claim = await q.run(
-    env.DB,
-    "INSERT OR IGNORE INTO promo_redemptions (promo_id, user_id, created_at) VALUES (?, ?, ?)",
-    promo.id,
-    user.id,
-    t
-  );
-  if (!claim.meta || claim.meta.changes !== 1) {
-    await q.run(env.DB, "UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ?", promo.id);
-    throw new HttpError("Промокод уже активирован этим аккаунтом", 400);
-  }
+  // One redemption per account, credited atomically: redemption claim,
+  // wallet credit and plain ledger INSERT in a single batch. A plain-INSERT
+  // conflict (duplicate redemption or ledger idem) rolls the whole batch
+  // back, so no credit can land without its redemption row; the catch
+  // restores the used_count increment then. (A pre-existing ledger row with
+  // no redemption would mean a past credit is already in the wallet, but
+  // legacy rows are backfilled into promo_redemptions by ensureSchema, so
+  // the redemption conflict fires first and this attempt is a pure replay.)
   await ensureWallet(env, user.id);
+  const creditBatch = [
+    env.DB.prepare("INSERT INTO promo_redemptions (promo_id, user_id, created_at) VALUES (?, ?, ?)").bind(
+      promo.id,
+      user.id,
+      t
+    ),
+  ];
   if (promo.type === "bonus") {
-    await env.DB.batch([
-      env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'promo', ?, ?, ?, ?, ?)"
-      ).bind(randomId(), user.id, -promo.amount, promo.id, "Бонусный промокод", t, `promo:${promo.id}:${user.id}`),
-    ]);
+    creditBatch.push(
+      env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id)
+    );
   } else {
-    await env.DB.batch([
+    creditBatch.push(
       env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
-      env.DB.prepare("UPDATE app SET budget_local = budget_local + ? WHERE id = 1").bind(promo.amount),
-      env.DB.prepare(
-        "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'promo', ?, ?, ?, ?, ?)"
-      ).bind(randomId(), user.id, -promo.amount, promo.id, "Промокод фишками", t, `promo:${promo.id}:${user.id}`),
-    ]);
+      env.DB.prepare("UPDATE app SET budget_local = budget_local + ? WHERE id = 1").bind(promo.amount)
+    );
+  }
+  creditBatch.push(
+    env.DB.prepare(
+      "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'promo', ?, ?, ?, ?, ?)"
+    ).bind(
+      randomId(),
+      user.id,
+      -promo.amount,
+      promo.id,
+      promo.type === "bonus" ? "Бонусный промокод" : "Промокод фишками",
+      t,
+      `promo:${promo.id}:${user.id}`
+    )
+  );
+  try {
+    await env.DB.batch(creditBatch);
+  } catch (error) {
+    await q.run(env.DB, "UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ?", promo.id);
+    if (/UNIQUE|constraint/i.test(String((error && error.message) || error))) {
+      throw new HttpError("Промокод уже активирован этим аккаунтом", 400);
+    }
+    throw error;
   }
   const payload = await statePayload(env, user);
   return { ...payload, promo: { type: promo.type, amount: promo.amount } };
@@ -1657,6 +1997,9 @@ async function handleDeposit(env, user, body) {
   const amount = Math.floor(Number(body.amount));
   if (!Number.isFinite(amount) || amount < cfg.minDeposit) {
     throw new HttpError(`Минимальное пополнение — ${cfg.minDeposit} коинов`, 400);
+  }
+  if (!Number.isSafeInteger(amount) || amount > cfg.maxDeposit) {
+    throw new HttpError(`Максимальное пополнение — ${cfg.maxDeposit} коинов`, 400);
   }
   const idem = String(body.idem || "").slice(0, 80) || randomId();
   const existing = await q.one(env.DB, "SELECT * FROM deposits WHERE idem = ?", idem);
@@ -1718,6 +2061,9 @@ async function handleWithdraw(env, user, body) {
   const amount = Math.floor(Number(body.amount));
   if (!Number.isFinite(amount) || amount < cfg.minWithdraw) {
     throw new HttpError(`Минимальный вывод — ${cfg.minWithdraw} фишек`, 400);
+  }
+  if (!Number.isSafeInteger(amount) || amount > cfg.maxWithdraw) {
+    throw new HttpError(`Максимальный вывод — ${cfg.maxWithdraw} фишек`, 400);
   }
   const idem = String(body.idem || "").slice(0, 80) || randomId();
   const existing = await q.one(env.DB, "SELECT * FROM withdrawals WHERE idem = ?", idem);
@@ -1869,7 +2215,7 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
   if (app && app.paused) {
     throw new HttpError(app.pause_text || "Казино временно на паузе", 503, "paused");
   }
-  const cap = demo ? cfg.maxWin : await availableCap(env, amount);
+  let cap = demo ? cfg.maxWin : await availableCap(env, amount);
   const fair = await fairFor(env, user);
   const id = randomId();
   const key = String(idem || "").slice(0, 80) || id;
@@ -1883,6 +2229,13 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
       throw new HttpError("Раунд создан в другом режиме", 409);
     }
     return { round: existing, reused: true, cap, fair };
+  }
+  // Reserve exposure atomically before wagering/debiting; the reserved
+  // amount becomes this round's max_payout and is released at settlement.
+  let reservedExposure = 0;
+  if (!demo) {
+    cap = await reserveExposure(env, cap, amount);
+    reservedExposure = cap;
   }
   let rollbackWager = async () => {};
   if (!demo) {
@@ -1903,6 +2256,8 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
       cfg.dailyWager
     );
     if (!reserved.meta.changes) {
+      await releaseExposure(env, reservedExposure);
+      reservedExposure = 0;
       throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
     }
     rollbackWager = async () => {
@@ -1938,11 +2293,13 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
     }
   } catch (debitError) {
     await rollbackWager();
+    await releaseExposure(env, reservedExposure);
+    reservedExposure = 0;
     throw debitError;
   }
   const t = nowSec();
   try {
-    await env.DB.batch([
+    const insertBatch = [
       env.DB.prepare(
         `INSERT INTO rounds (id, user_id, game, bet, status, state_json, result_json, max_payout,
          server_seed, server_seed_hash, client_seed, nonce, created_at, idem, demo, bonus_used)
@@ -1964,7 +2321,15 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
         demo ? 1 : 0,
         bonusUsed
       ),
-    ]);
+    ];
+    if (!demo) {
+      insertBatch.push(
+        env.DB.prepare(
+          "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'game_bet', ?, ?, ?, ?, ?)"
+        ).bind(randomId(), user.id, -amount, id, `bonus_used=${bonusUsed}`, t, `game:${id}:bet`)
+      );
+    }
+    await env.DB.batch(insertBatch);
   } catch (error) {
     if (!demo && bonusUsed > 0) {
       await q.run(env.DB, "UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?", bonusUsed, nowSec(), user.id);
@@ -1973,9 +2338,11 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
       await creditChips(env, user.id, amount, demo);
     }
     await rollbackWager();
+    await releaseExposure(env, reservedExposure);
+    reservedExposure = 0;
     if (String(error.message || error).includes("UNIQUE")) {
       const row = await q.one(env.DB, "SELECT * FROM rounds WHERE idem = ?", key);
-      if (row && row.user_id === user.id) return { round: row, reused: true, cap, fair };
+      if (row && row.user_id === user.id) return { round: row, reused: true, cap: row.max_payout, fair };
     }
     throw error;
   }
@@ -1984,31 +2351,54 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
 }
 
 async function finishInstant(env, round, payout, result, multiplier) {
-  const cap = Math.max(0, Math.floor(round.max_payout || 0));
+  // Claim first (running -> settling): if the stuck-round sweeper already
+  // claimed and refunded this round, do not credit a second time.
+  if (!(await claimRound(env, round.id))) {
+    throw new HttpError("Игра уже завершена", 409);
+  }
+  const fresh = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  const eff = fresh || round;
+  const cap = Math.max(0, Math.floor(eff.max_payout || 0));
   const finalPayout = Math.max(0, Math.min(Math.floor(payout), cap));
-  const bet = Math.floor(round.bet);
+  const bet = Math.floor(eff.bet);
   const won = Math.max(0, finalPayout - bet);
   const lost = Math.max(0, bet - finalPayout);
   const t = nowSec();
-  const bonusUsed = Math.max(0, Math.floor(round.bonus_used || 0));
-  const bonusCredit = !round.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
-  const realCredit = round.demo ? finalPayout : finalPayout - bonusCredit;
-  const walletCol = round.demo ? "demo_chips" : "chips";
+  const bonusUsed = Math.max(0, Math.floor(eff.bonus_used || 0));
+  const bonusCredit = !eff.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
+  const realCredit = eff.demo ? finalPayout : finalPayout - bonusCredit;
+  const walletCol = eff.demo ? "demo_chips" : "chips";
   const batch = [
     env.DB.prepare(
-      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
-    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
+      "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ? AND status = 'settling'"
+    ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, eff.id),
     env.DB.prepare(
       `UPDATE wallets SET ${walletCol} = ${walletCol} + ?, bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?`
-    ).bind(realCredit, bonusCredit, t, round.user_id),
+    ).bind(realCredit, bonusCredit, t, eff.user_id),
   ];
-  if (!round.demo) {
+  if (!eff.demo) {
     batch.push(
       env.DB.prepare(
         `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
          ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`
-      ).bind(round.user_id, dayKey(), won, lost)
+      ).bind(eff.user_id, dayKey(), won, lost),
+      env.DB.prepare(
+        "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'game_settle', ?, ?, ?, ?, ?)"
+      ).bind(
+        randomId(),
+        eff.user_id,
+        finalPayout - bet,
+        eff.id,
+        `bonus_used=${bonusUsed},bonus_credit=${bonusCredit},real_credit=${realCredit}`,
+        t,
+        `game:${eff.id}:settle`
+      )
     );
+    if (cap > 0) {
+      batch.push(
+        env.DB.prepare("UPDATE counters SET exposure_reserved = MAX(0, exposure_reserved - ?) WHERE id = 1").bind(cap)
+      );
+    }
   }
   await env.DB.batch(batch);
   const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
@@ -2637,8 +3027,20 @@ async function handleAuthStart(env, request) {
   const url = new URL(request.url);
   const fromApp = url.searchParams.get("app") === "1";
   const state = randomHex(16) + (fromApp ? ".app" : "");
+  // Web flow: bind the state to this browser via an HttpOnly cookie, so a
+  // code+state pair leaked from another browser/device cannot be redeemed
+  // here (login CSRF). The app flow has no shared cookie jar with the
+  // Custom Tab, so its states stay unbound (browser_hash = '') and can
+  // only be redeemed through /api/auth/code, never through /auth/callback.
+  const browserNonce = fromApp ? "" : randomHex(16);
   await q.run(env.DB, "DELETE FROM oauth_states WHERE created_at < ?", nowSec() - 600);
-  await q.run(env.DB, "INSERT INTO oauth_states (state_hash, created_at) VALUES (?, ?)", await sha256Hex(state), nowSec());
+  await q.run(
+    env.DB,
+    "INSERT INTO oauth_states (state_hash, created_at, browser_hash) VALUES (?, ?, ?)",
+    await sha256Hex(state),
+    nowSec(),
+    browserNonce ? await sha256Hex(browserNonce) : ""
+  );
   const base = authBase(env, request);
   const target = new URL(env.MARGY_ID_URL || "https://id.narez.xyz");
   target.searchParams.set("oauth", "1");
@@ -2646,7 +3048,14 @@ async function handleAuthStart(env, request) {
   target.searchParams.set("redirect_uri", fromApp ? "sloty67://auth/callback" : base + "/auth/callback");
   target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:read coins:grant coins:spend");
   target.searchParams.set("state", state);
-  return redirect(target.toString());
+  if (!browserNonce) return redirect(target.toString());
+  return redirect(target.toString(), {
+    "Set-Cookie": cookie("mc_state", browserNonce, {
+      maxAge: 600,
+      path: "/auth",
+      secure: url.protocol === "https:",
+    }),
+  });
 }
 
 async function handleAuthCallback(env, request) {
@@ -2655,15 +3064,25 @@ async function handleAuthCallback(env, request) {
   const state = url.searchParams.get("state") || "";
   if (!code) return redirect("/?error=" + encodeURIComponent("Вход отменён"));
   const consumedState = state
-    ? await q.one(env.DB, "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at", await sha256Hex(state))
+    ? await q.one(
+        env.DB,
+        "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at, browser_hash",
+        await sha256Hex(state)
+      )
     : null;
-  if (!consumedState || consumedState.created_at < nowSec() - 600) {
+  const browserNonce = parseCookies(request).mc_state || "";
+  const browserOk =
+    consumedState &&
+    consumedState.browser_hash &&
+    browserNonce &&
+    (await sha256Hex(browserNonce)) === consumedState.browser_hash;
+  if (!consumedState || consumedState.created_at < nowSec() - 600 || !browserOk) {
     return redirect("/?error=" + encodeURIComponent("Проверка состояния не прошла"));
   }
   let info;
   let access;
   try {
-    const token = await M.exchangeCode(env, code, authBase(request, env) + "/auth/callback");
+    const token = await M.exchangeCode(env, code, authBase(env, request) + "/auth/callback");
     access = token.access_token || token.token || "";
     if (!access) return redirect("/?error=" + encodeURIComponent("Margy ID не выдал токен"));
     info = await M.userinfo(env, access);
@@ -2673,7 +3092,9 @@ async function handleAuthCallback(env, request) {
   const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
   const session = await makeSession(env, user.id);
-  return redirect(`/#auth=${session}`, {
+  // Session lives only in the HttpOnly cookie below — never in the URL
+  // fragment or localStorage, where any XSS/CDN script could read it.
+  return redirect("/", {
     "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
   });
 }
@@ -2687,10 +3108,12 @@ async function handleAuthCodeExchange(env, request) {
   }
   const consumed = await q.one(
     env.DB,
-    "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at",
+    "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at, browser_hash",
     await sha256Hex(state)
   );
-  if (!consumed || consumed.created_at < nowSec() - 600) {
+  // App states are unbound (browser_hash = ''); a web-bound state must
+  // never be redeemable through this endpoint.
+  if (!consumed || consumed.created_at < nowSec() - 600 || consumed.browser_hash) {
     return redirect("/?error=" + encodeURIComponent("Ссылка входа устарела — войди ещё раз"));
   }
   let access;
@@ -2707,7 +3130,9 @@ async function handleAuthCodeExchange(env, request) {
   const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
   const session = await makeSession(env, user.id);
-  return redirect(`/#auth=${session}`, {
+  // The Android WebView stores this HttpOnly cookie and sends it on
+  // same-origin fetches; no token is handed to page JS any more.
+  return redirect("/", {
     "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: url.protocol === "https:" }),
   });
 }
@@ -2757,6 +3182,10 @@ async function ensureSchema(env) {
     "ALTER TABLE app ADD COLUMN pause_text TEXT DEFAULT ''",
     "ALTER TABLE app ADD COLUMN reserve_pct INTEGER DEFAULT 50",
     "ALTER TABLE withdrawals ADD COLUMN claimed_at INTEGER DEFAULT 0",
+    "ALTER TABLE withdrawals ADD COLUMN grant_state TEXT DEFAULT ''",
+    "ALTER TABLE withdrawals ADD COLUMN grant_attempts INTEGER DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS counters (id INTEGER PRIMARY KEY CHECK (id = 1), exposure_reserved INTEGER NOT NULL DEFAULT 0)",
+    "INSERT OR IGNORE INTO counters (id, exposure_reserved) SELECT 1, COALESCE(SUM(max_payout), 0) FROM rounds WHERE status IN ('running', 'settling') AND (demo = 0 OR demo IS NULL)",
     "CREATE TABLE IF NOT EXISTS admin_actions (id TEXT PRIMARY KEY, actor_uid TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS rate_hits (bucket_key TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, reset_at INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS idx_rate_hits_reset ON rate_hits(reset_at)",
@@ -2780,7 +3209,10 @@ async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_pvp_creator ON pvp_matches(creator_id, status)",
     "CREATE TABLE IF NOT EXISTS pvp_queue (user_id TEXT PRIMARY KEY, game TEXT NOT NULL, bet INTEGER NOT NULL, choice TEXT DEFAULT 'heads', created_at INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS idx_pvp_queue ON pvp_queue(game, bet, created_at)",
+    "ALTER TABLE pvp_matches ADD COLUMN version INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE pvp_queue ADD COLUMN heartbeat_at INTEGER NOT NULL DEFAULT 0",
     "CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL)",
+    "ALTER TABLE oauth_states ADD COLUMN browser_hash TEXT DEFAULT ''",
     "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, code_hash TEXT DEFAULT '')",
     "ALTER TABLE auth_tickets ADD COLUMN code_hash TEXT DEFAULT ''",
     "CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at)",
@@ -2824,7 +3256,7 @@ async function route(request, env) {
     return handleMockLogin(env, request);
   }
 
-  if (path === "/api/health") return json({ ok: true, mock: config(env).mock });
+  if (path === "/api/health") return json({ ok: true });
 
   if (path.startsWith("/api/")) {
     if (!sameOrigin(request)) return json({ error: "Запрос с чужого источника" }, 403);
@@ -2894,10 +3326,16 @@ async function route(request, env) {
     if (path === "/api/pvp/create" && method === "POST") return json(await handlePvpCreate(env, user, body));
     if (path === "/api/pvp/queue" && method === "POST") return json(await handlePvpQueue(env, user, body));
     if (path === "/api/pvp/queue/status" && method === "GET") return json(await handlePvpQueueStatus(env, user));
+    if (path === "/api/pvp/queue/poll" && method === "POST") return json(await handlePvpQueuePoll(env, user));
     if (path === "/api/pvp/queue/leave" && method === "POST") return json(await handlePvpQueueLeave(env, user));
     const pvpRoute = path.match(/^\/api\/pvp\/([^/]+)(?:\/(join|cancel|move))?$/);
     if (pvpRoute) {
-      const pid = decodeURIComponent(pvpRoute[1]);
+      let pid;
+      try {
+        pid = decodeURIComponent(pvpRoute[1]);
+      } catch {
+        return json({ error: "Матч не найден" }, 404);
+      }
       const sub = pvpRoute[2] || "";
       if (!sub && method === "GET") return json(await handlePvpGet(env, user, pid));
       if (sub === "join" && method === "POST") return json(await handlePvpJoin(env, user, pid));
@@ -2937,6 +3375,9 @@ export default {
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     headers.set("X-Frame-Options", "DENY");
+    headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    headers.set("Cross-Origin-Opener-Policy", "same-origin");
+    headers.set("Cross-Origin-Resource-Policy", "same-site");
     if ((response.headers.get("Content-Type") || "").includes("text/html") && !response.headers.has("Content-Security-Policy")) {
       headers.set(
         "Content-Security-Policy",
@@ -2950,15 +3391,27 @@ export default {
     const steps = [
       () => settleStaleCrash(env),
       () => settleStuckInstant(env),
+      () => settleStuckRounds(env),
+      () => settleCrashMissingPoint(env),
+      () => reconcileExposureCounter(env),
       () =>
         q.run(
           env.DB,
-          "UPDATE withdrawals SET status = 'review', error = 'claim_timeout' WHERE status = 'processing' AND claimed_at > 0 AND claimed_at < ?",
+          "UPDATE withdrawals SET status = 'review', grant_state = CASE WHEN grant_state = 'sent' THEN 'unknown' ELSE grant_state END, error = 'claim_timeout' WHERE status = 'processing' AND claimed_at > 0 AND claimed_at < ?",
           nowSec() - 600
         ),
       () => processQueue(env),
       () => q.run(env.DB, "DELETE FROM sessions WHERE expires_at < ?", nowSec()),
       () => q.run(env.DB, "DELETE FROM rate_hits WHERE reset_at < ?", nowSec()),
+      () => pvpCleanupExpired(env),
+      () =>
+        q.run(
+          env.DB,
+          "DELETE FROM pvp_queue WHERE (heartbeat_at > 0 AND heartbeat_at <= ?) OR (heartbeat_at = 0 AND created_at <= ?)",
+          nowSec() - 20,
+          nowSec() - 60
+        ),
+      () => pvpCronDurakSweep(env),
     ];
     for (const step of steps) {
       try {

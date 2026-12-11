@@ -179,6 +179,10 @@ test("withdrawals queue when the app budget is short and pay when reserve recove
   const bobRow = sqlite.prepare("SELECT user_id FROM wallets WHERE user_id = (SELECT id FROM users WHERE nickname = 'bob')").get();
   sqlite.prepare("UPDATE wallets SET chips = 0 WHERE user_id = ?").run(bobRow.user_id);
 
+  // Queue processing now runs from cron (scheduled), not as a GET /api/state side effect.
+  sqlite.prepare("UPDATE app SET budget_at = CAST(strftime('%s','now') AS INTEGER) WHERE id = 1").run();
+  const worker = (await import("../src/index.js")).default;
+  await worker.scheduled({}, env, { waitUntil() {} });
   const after = await alice.get("/api/state");
   assert.equal(after.data.withdrawals[0].status, "paid");
   assert.equal(after.data.coins, 9995);
@@ -553,5 +557,108 @@ test("public player profile exposes stats without balances", async () => {
   assert.equal(typeof profile.data.profile.stats.rounds, "number");
   const missing = await alice.get("/api/players/nope");
   assert.equal(missing.status, 404);
+  close();
+});
+
+test("pvp coinflip duel: stakes to bank, dynamic rake taken, winner paid pot minus rake", async () => {
+  const { alice, bob, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000 });
+  await bob.post("/api/wallet/deposit", { amount: 1000 });
+  const created = await alice.post("/api/pvp/create", { game: "coinflip", bet: 100, choice: "heads" });
+  assert.equal(created.status, 200);
+  assert.equal(created.data.status, "open");
+  assert.equal((await alice.get("/api/state")).data.chips, 900);
+  const joined = await bob.post(`/api/pvp/${created.data.id}/join`, {});
+  assert.equal(joined.status, 200);
+  assert.equal(joined.data.status, "finished");
+  assert.ok(joined.data.serverSeed.length > 0);
+  const rakeBps = joined.data.rakeBps;
+  assert.ok(rakeBps >= 0 && rakeBps <= 1000);
+  const rake = Math.floor((200 * rakeBps) / 10000);
+  const aliceState = await alice.get("/api/state");
+  const bobState = await bob.get("/api/state");
+  const winnerChips = joined.data.winnerId === aliceState.data.user.id ? aliceState.data.chips : bobState.data.chips;
+  const loserChips = joined.data.winnerId === aliceState.data.user.id ? bobState.data.chips : aliceState.data.chips;
+  assert.equal(winnerChips, 900 + (200 - rake));
+  assert.equal(loserChips, 900);
+  const again = await bob.post(`/api/pvp/${created.data.id}/join`, {});
+  assert.equal(again.status, 400);
+  close();
+});
+
+test("pvp cancel refunds creator stake; self-join and broke create rejected", async () => {
+  const { alice, bob, close } = await setup();
+  const broke = await alice.post("/api/pvp/create", { game: "durak", bet: 50 });
+  assert.equal(broke.status, 400);
+  await alice.post("/api/wallet/deposit", { amount: 1000 });
+  const created = await alice.post("/api/pvp/create", { game: "durak", bet: 50 });
+  assert.equal(created.status, 200);
+  assert.equal((await alice.get("/api/state")).data.chips, 950);
+  const selfJoin = await alice.post(`/api/pvp/${created.data.id}/join`, {});
+  assert.equal(selfJoin.status, 400);
+  const bobCancel = await bob.post(`/api/pvp/${created.data.id}/cancel`, {});
+  assert.equal(bobCancel.status, 403);
+  const cancelled = await alice.post(`/api/pvp/${created.data.id}/cancel`, {});
+  assert.equal(cancelled.status, 200);
+  assert.equal(cancelled.data.status, "cancelled");
+  assert.equal((await alice.get("/api/state")).data.chips, 1000);
+  const joinCancelled = await bob.post(`/api/pvp/${created.data.id}/join`, {});
+  assert.equal(joinCancelled.status, 400);
+  close();
+});
+
+test("pvp durak: dealt hands, turn order enforced, lead and take cycle", async () => {
+  const { alice, bob, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000 });
+  await bob.post("/api/wallet/deposit", { amount: 1000 });
+  const created = await alice.post("/api/pvp/create", { game: "durak", bet: 10 });
+  assert.equal(created.status, 200);
+  const joined = await bob.post(`/api/pvp/${created.data.id}/join`, {});
+  assert.equal(joined.status, 200);
+  assert.equal(joined.data.status, "active");
+  assert.equal(joined.data.state.myCards.length, 6);
+  const aliceView = await alice.get(`/api/pvp/${created.data.id}`);
+  assert.equal(aliceView.data.state.myCards.length, 6);
+  assert.notEqual(aliceView.data.state.turnIsMe, joined.data.state.turnIsMe);
+  const attacker = aliceView.data.state.turnIsMe ? alice : bob;
+  const defender = aliceView.data.state.turnIsMe ? bob : alice;
+  const attackerView = aliceView.data.state.turnIsMe ? aliceView.data : joined.data;
+  const leadCard = attackerView.state.legal.playable[0];
+  assert.ok(leadCard);
+  const badMove = await defender.post(`/api/pvp/${created.data.id}/move`, { action: "play", card: (await defender.get(`/api/pvp/${created.data.id}`)).data.state.myCards[0] });
+  assert.equal(badMove.status, 400);
+  const played = await attacker.post(`/api/pvp/${created.data.id}/move`, { action: "play", card: leadCard });
+  assert.equal(played.status, 200);
+  assert.equal(played.data.state.table[0].atk, leadCard);
+  const took = await defender.post(`/api/pvp/${created.data.id}/move`, { action: "take" });
+  assert.equal(took.status, 200);
+  assert.equal(took.data.state.table.length, 0);
+  assert.equal(took.data.state.myCards.length, 7);
+  close();
+});
+
+test("pvp quick play: second player queues into a match with the first", async () => {
+  const { alice, bob, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000 });
+  await bob.post("/api/wallet/deposit", { amount: 1000 });
+  const q1 = await alice.post("/api/pvp/queue", { game: "war", bet: 10 });
+  assert.equal(q1.status, 200);
+  assert.equal(q1.data.matched, false);
+  assert.equal(q1.data.queued, true);
+  assert.equal((await alice.get("/api/state")).data.chips, 1000);
+  const status1 = await alice.get("/api/pvp/queue/status");
+  assert.equal(status1.data.queued, true);
+  const wrongBet = await bob.post("/api/pvp/queue", { game: "war", bet: 25 });
+  assert.equal(wrongBet.data.matched, false);
+  const matched = await bob.post("/api/pvp/queue", { game: "war", bet: 10 });
+  assert.equal(matched.status, 200);
+  assert.equal(matched.data.matched, true);
+  assert.equal(matched.data.match.status, "finished");
+  assert.equal(matched.data.match.game, "war");
+  const aliceStatus = await alice.get("/api/pvp/queue/status");
+  assert.equal(aliceStatus.data.matched, true);
+  assert.equal(aliceStatus.data.match.id, matched.data.match.id);
+  const left = await bob.post("/api/pvp/queue/leave", {});
+  assert.equal(left.status, 200);
   close();
 });
