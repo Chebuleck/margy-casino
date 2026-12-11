@@ -1977,6 +1977,23 @@ function renderProfile() {
         .join(", ");
     }
   }
+  const crownBtn = $("#creator-crown");
+  if (crownBtn) crownBtn.hidden = !user.isAdmin;
+  const nameBadges = $("#profile-name-badges");
+  if (nameBadges) {
+    const inline = Array.isArray(user.badges) ? user.badges : [];
+    nameBadges.innerHTML = inline
+      .slice(0, 4)
+      .map((badge) => {
+        const img = badge.image ? badgeImage(badge.image) : "";
+        const bg = /^[0-9a-fA-F]{6}$/.test(String(badge.colour || "").replace(/^#/, ""))
+          ? `#${String(badge.colour).replace(/^#/, "")}`
+          : "";
+        return `<span class="name-badge" title="${escapeAttr(badge.title || badge.id || "")}"${bg ? ` style="--badge-color:${bg}"` : ""}>${img ? `<img src="${escapeAttr(img)}" alt="" loading="lazy">` : "<i></i>"}</span>`;
+      })
+      .join("");
+    $$(".name-badge img", nameBadges).forEach((img) => img.addEventListener("error", () => img.remove()));
+  }
   const cosmetics = $("#profile-cosmetics");
   const cosmeticParts = [];
   if (user.frame && user.frame.title) cosmeticParts.push(`Рамка «${user.frame.title}»`);
@@ -2258,6 +2275,7 @@ $("#demo-toggle").addEventListener("click", async (event) => {
     btn.disabled = false;
   }
 });
+$("#creator-crown").addEventListener("click", () => toast("Создатель лудика"));
 $("#demo-faucet").addEventListener("click", async () => {
   try {
     const data = await api("/api/wallet/faucet", {});

@@ -818,3 +818,14 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
 .rzero-pair{display:grid;grid-template-rows:1fr 1fr;gap:3px;height:100%}
 .rzero-pair .rzero{min-height:0;height:auto}
 .rzero-double{background:linear-gradient(180deg,#2b8a54,#166b3a);border-color:#57b47e}
+
+.profile-name-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.profile-name{background:linear-gradient(90deg,#ff5fa2,#b16bff 45%,#5fb2ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.profile-name-badges{display:inline-flex;align-items:center;gap:4px}
+.name-badge{width:20px;height:20px;border-radius:50%;overflow:hidden;background:var(--md-sys-color-surface-container-highest);display:grid;place-items:center;flex:0 0 auto}
+.name-badge img{width:100%;height:100%;object-fit:contain}
+.name-badge i{width:7px;height:7px;border-radius:50%;background:var(--badge-color,var(--md-sys-color-primary))}
+.creator-crown{width:28px;height:28px;display:grid;place-items:center;background:none;border:0;color:#ffd84d;cursor:pointer;padding:0;flex:0 0 auto}
+.creator-crown svg{width:25px;height:25px;filter:drop-shadow(0 0 6px rgba(255,216,77,.45))}
+.creator-crown:active{transform:scale(.88)}
+.creator-crown:focus-visible{outline:2px solid var(--md-sys-color-primary);outline-offset:2px;border-radius:8px}
