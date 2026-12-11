@@ -27,6 +27,8 @@
 <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></symbol>
 <symbol id="i-hilo" viewBox="0 0 24 24"><path d="M8 20V6M5 9l3-3 3 3M16 4v14M13 15l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 19h18l-1.4-10.2-4.6 3.9L12 5l-3 7.7-4.6-3.9L3 19z" fill="currentColor"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/><circle cx="4.2" cy="7.6" r="1.4" fill="currentColor"/><circle cx="19.8" cy="7.6" r="1.4" fill="currentColor"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19.5c.6-3 2.9-4.7 5.5-4.7s4.9 1.7 5.5 4.7M16 5.2a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.9.6 3.2 2.1 3.7 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor"/><circle cx="12.5" cy="7.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.4" fill="currentColor"/><path d="M12 20.5c1.5 0 2-1 2-2s1-1.8 2.4-1.8H17a3.5 3.5 0 0 0 .4-7C16 6.5 12.8 4 9 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
@@ -113,13 +115,13 @@
         <button class="btn btn-tonal" id="hero-deposit">Пополнить</button>
       </div>
       <div class="pause-banner" id="pause-banner" hidden></div>
-      <h2 class="section-title">Столы</h2>
+      <div class="games-head">
+        <h2 class="section-title">Столы</h2>
+        <button class="btn btn-tonal btn-sm" id="open-history"><svg><use href="#i-history"/></svg>История</button>
+      </div>
       <div class="game-grid" id="game-grid"></div>
       <div class="daily-card" id="daily-card"></div>
-      <h2 class="section-title">Рейтинг дня</h2>
-      <div class="leaderboard-card" id="leaderboard-card"></div>
-      <h2 class="section-title">Сейчас играют</h2>
-      <div class="list" id="feed-list"></div>
+
     </section>
 
     <section class="tab" id="tab-wallet" hidden>
@@ -159,11 +161,12 @@
       </div>
     </section>
 
-    <section class="tab" id="tab-history" hidden>
-      <h2 class="section-title">Последние ставки</h2>
-      <div id="history-list" class="list"></div>
-      <h2 class="section-title">Выводы</h2>
-      <div id="withdraw-list" class="list"></div>
+    <section class="tab" id="tab-social" hidden>
+      <h2 class="section-title">Рейтинг дня</h2>
+      <div class="leaderboard-card" id="leaderboard-card"></div>
+      <h2 class="section-title">Сейчас играют</h2>
+      <div class="list" id="feed-list"></div>
+      <div class="soon-card">Игры 1 на 1 против живых игроков — скоро. Пока соревнуемся в рейтинге и смотрим, как играют другие.</div>
     </section>
 
     <section class="tab" id="tab-profile" hidden>
@@ -201,6 +204,11 @@
         <button class="menu-item" id="open-agreement">
           <span class="menu-icon"><svg><use href="#i-history"/></svg></span>
           <span class="menu-main"><b>Соглашение</b><small>Правила сервиса и ответы за «18+»</small></span>
+          <span class="menu-arrow">›</span>
+        </button>
+        <button class="menu-item" id="open-theme">
+          <span class="menu-icon"><svg><use href="#i-palette"/></svg></span>
+          <span class="menu-main"><b>Оформление</b><small>Цвета, анимации, плотность</small></span>
           <span class="menu-arrow">›</span>
         </button>
         <button class="menu-item" id="pref-sound" role="switch" aria-checked="true">
@@ -311,7 +319,7 @@
   <nav class="bottomnav">
     <button class="navbtn active" data-tab="games" aria-current="page"><svg><use href="#i-slots"/></svg><span>Играть</span></button>
     <button class="navbtn" data-tab="wallet"><svg><use href="#i-wallet"/></svg><span>Кошелёк</span></button>
-    <button class="navbtn" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button>
+    <button class="navbtn" data-tab="social"><svg><use href="#i-users"/></svg><span>Социум</span></button>
     <button class="navbtn" data-tab="profile"><svg><use href="#i-user"/></svg><span>Профиль</span></button>
     <button class="navbtn" data-tab="admin" hidden><svg><use href="#i-shield"/></svg><span>Админ</span></button>
   </nav>

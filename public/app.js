@@ -91,6 +91,70 @@ const prefs = (() => {
     return { sound: true, vibe: true };
   }
 })();
+const themePrefs = (() => {
+  try {
+    return Object.assign({ palette: "teal", motion: true, compact: false }, JSON.parse(localStorage.getItem("sloty67_theme") || "{}"));
+  } catch {
+    return { palette: "teal", motion: true, compact: false };
+  }
+})();
+function saveThemePrefs() {
+  try { localStorage.setItem("sloty67_theme", JSON.stringify(themePrefs)); } catch {}
+}
+function applyTheme() {
+  const h = document.documentElement;
+  if (themePrefs.palette && themePrefs.palette !== "teal") h.dataset.theme = themePrefs.palette;
+  else delete h.dataset.theme;
+  h.dataset.motion = themePrefs.motion ? "on" : "off";
+  if (document.body) document.body.classList.toggle("compact", !!themePrefs.compact);
+}
+const PALETTES = [
+  { id: "teal", name: "Бирюза (LFColors)", dots: ["#9ad6c9", "#1e5c50", "#d7eae7"] },
+  { id: "forest", name: "Неоновый лес", dots: ["#9fe8b1", "#1e5b33", "#bdf5cb"] },
+  { id: "violet", name: "Фиолет", dots: ["#d0bcff", "#4f378b", "#eaddff"] },
+  { id: "sunset", name: "Закат", dots: ["#ffb59a", "#8c2e12", "#ffdbcd"] },
+  { id: "mono", name: "Монохром", dots: ["#d7dee8", "#3e4c5e", "#e2e9f2"] },
+];
+function openThemeSheet() {
+  openSheet(
+    "Оформление",
+    `<p class="sheet-note" style="margin-top:0">Цвета интерфейса. Шрифт и звуки отдельно в профиле.</p>
+    <div class="theme-list">${PALETTES.map(
+      (pal) =>
+        `<button type="button" class="theme-opt${themePrefs.palette === pal.id ? " on" : ""}" data-palette="${pal.id}"><span class="theme-dots">${pal.dots.map((c) => `<i style="background:${c}"></i>`).join("")}</span><span class="theme-name">${pal.name}</span>${themePrefs.palette === pal.id ? '<span class="theme-check">✓</span>' : ""}</button>`
+    ).join("")}</div>
+    <button type="button" class="menu-item" id="theme-motion" role="switch" aria-checked="${themePrefs.motion}">
+      <span class="menu-main"><b>Плавные анимации</b><small>Отключи, если эффекты отвлекают</small></span><span class="switch"><i></i></span>
+    </button>
+    <button type="button" class="menu-item" id="theme-compact" role="switch" aria-checked="${themePrefs.compact}">
+      <span class="menu-main"><b>Компактный интерфейс</b><small>Меньше отступы — больше умещается</small></span><span class="switch"><i></i></span>
+    </button>`
+  );
+  $$("#sheet-body [data-palette]").forEach((b) =>
+    b.addEventListener("click", () => {
+      themePrefs.palette = b.dataset.palette;
+      saveThemePrefs();
+      applyTheme();
+      openThemeSheet();
+    })
+  );
+  const motionBtn = $("#theme-motion");
+  if (motionBtn)
+    motionBtn.addEventListener("click", () => {
+      themePrefs.motion = !themePrefs.motion;
+      saveThemePrefs();
+      applyTheme();
+      motionBtn.setAttribute("aria-checked", themePrefs.motion ? "true" : "false");
+    });
+  const compactBtn = $("#theme-compact");
+  if (compactBtn)
+    compactBtn.addEventListener("click", () => {
+      themePrefs.compact = !themePrefs.compact;
+      saveThemePrefs();
+      applyTheme();
+      compactBtn.setAttribute("aria-checked", themePrefs.compact ? "true" : "false");
+    });
+}
 function savePrefs() {
   try { localStorage.setItem("sloty67_prefs", JSON.stringify(prefs)); } catch {}
 }
@@ -376,9 +440,28 @@ function apply(data) {
     pauseBanner.textContent = S.data.config.pauseText || "Казино временно на паузе. Скоро продолжим.";
   }
   if (S.tab === "wallet") renderWallet();
-  if (S.tab === "history") renderHistory();
+  if (S.sheetKind === "history") renderHistory();
   if (S.tab === "profile") renderProfile();
   if (S.tab === "fair") renderFair();
+}
+
+function animateValue(el, to) {
+  if (!el) return;
+  const from = el._val || 0;
+  el._val = to;
+  cancelAnimationFrame(el._raf);
+  if (from === to) {
+    el.textContent = fmt(to);
+    return;
+  }
+  const t0 = performance.now();
+  const step = (t) => {
+    const p = Math.min(1, (t - t0) / 450);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.round(from + (to - from) * e));
+    if (p < 1) el._raf = requestAnimationFrame(step);
+  };
+  el._raf = requestAnimationFrame(step);
 }
 
 function renderBalances() {
@@ -387,7 +470,7 @@ function renderBalances() {
   const coins = fmt(S.data.coins);
   $("#chips-value").textContent = chips;
   $("#coins-value").textContent = coins;
-  $("#hero-chips").textContent = chips;
+  animateValue($("#hero-chips"), Number(S.data.chips || 0));
   $("#hero-coins").textContent = coins;
   $("#game-chips").textContent = chips;
 }
@@ -405,6 +488,9 @@ function renderGameGrid() {
     </button>`
   ).join("");
   $$("[data-game]", grid).forEach((b) => b.addEventListener("click", () => openGame(b.dataset.game)));
+  if (!grid.classList.contains("entered")) {
+    setTimeout(() => grid.classList.add("entered"), 1000);
+  }
 }
 
 function renderDaily() {
@@ -659,7 +745,7 @@ function setTab(tab) {
     }, 15000);
   }
   if (tab === "wallet") renderWallet();
-  if (tab === "history") renderHistory();
+  if (tab === "social") { renderLeaderboard(); renderFeed(); }
   if (tab === "profile") renderProfile();
   if (tab === "fair") renderFair();
 }
@@ -2045,17 +2131,28 @@ function renderWallet() {
   $("#mock-tools").hidden = !d.config.mock;
 }
 
-function openSheet(title, html) {
+function openSheet(title, html, kind = "") {
   $("#sheet-title").textContent = title;
   $("#sheet-body").innerHTML = html;
   $("#sheet").hidden = false;
   document.body.style.overflow = "hidden";
+  S.sheetKind = kind;
   $$("[data-close]", $("#sheet-body")).forEach((b) => b.addEventListener("click", closeSheet));
 }
 
 function closeSheet() {
   $("#sheet").hidden = true;
   document.body.style.overflow = "";
+  S.sheetKind = "";
+}
+
+function openHistorySheet() {
+  openSheet(
+    "История",
+    `<h3 class="panel-title">Последние ставки</h3><div id="hist-list" class="list"></div><h3 class="panel-title mt14">Выводы</h3><div id="wd-list" class="list"></div>`,
+    "history"
+  );
+  renderHistory();
 }
 
 function hideBoot() {
@@ -2157,7 +2254,8 @@ async function withdrawSheet() {
 function renderHistory() {
   if (!S.data) return;
   const rounds = S.data.rounds || [];
-  const list = $("#history-list");
+  const list = $("#hist-list");
+  if (!list) return;
   if (!rounds.length) {
     list.innerHTML = `<div class="empty"><svg><use href="#i-history"/></svg><p>Пока нет ставок. Начни с любого стола.</p></div>`;
   } else {
@@ -2177,7 +2275,8 @@ function renderHistory() {
       .join("");
   }
   const withdrawals = S.data.withdrawals || [];
-  const wlist = $("#withdraw-list");
+  const wlist = $("#wd-list");
+  if (!wlist) return;
   if (!withdrawals.length) {
     wlist.innerHTML = `<div class="empty"><svg><use href="#i-wallet"/></svg><p>Выводов ещё не было.</p></div>`;
   } else {
@@ -2447,6 +2546,7 @@ async function verifyRound(round) {
 }
 
 async function init() {
+  applyTheme();
   setTimeout(() => {
     if (!$("#boot").hidden && $("#login").hidden && $("#app").hidden) showLogin();
   }, 6000);
@@ -2549,6 +2649,8 @@ $("#open-deposit").addEventListener("click", depositSheet);
 $("#open-withdraw").addEventListener("click", withdrawSheet);
 $("#chips-pill").addEventListener("click", () => setTab("wallet"));
 $("#coins-pill").addEventListener("click", () => setTab("wallet"));
+$("#open-history").addEventListener("click", openHistorySheet);
+$("#open-theme").addEventListener("click", openThemeSheet);
 $("#welcome-accept").addEventListener("click", () => {
   try { localStorage.setItem("sloty67_welcomed_v1", "1"); } catch {}
   $("#welcome").hidden = true;
@@ -2597,7 +2699,7 @@ $("#admin-promo-create").addEventListener("click", async () => {
 });
 setInterval(() => {
   if (document.visibilityState !== "visible") return;
-  if (S.tab === "games") renderFeed();
+  if (S.tab === "games" || S.tab === "social") renderFeed();
   if (S.game === "roulette") renderRouletteRecent();
 }, 30000);
 $("#demo-toggle").addEventListener("click", async (event) => {
