@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS wallets (
   user_id TEXT PRIMARY KEY,
   chips INTEGER DEFAULT 0,
   demo_chips INTEGER DEFAULT 0,
+  bonus_chips INTEGER DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
 
@@ -54,7 +55,8 @@ CREATE TABLE IF NOT EXISTS rounds (
   created_at INTEGER NOT NULL,
   settled_at INTEGER DEFAULT 0,
   idem TEXT UNIQUE,
-  demo INTEGER DEFAULT 0
+  demo INTEGER DEFAULT 0,
+  bonus_used INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS rounds_user ON rounds(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS rounds_status ON rounds(status, game);
@@ -154,3 +156,17 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_states_at ON oauth_states(created_at);
+
+CREATE TABLE IF NOT EXISTS promo_codes (
+  id TEXT PRIMARY KEY,
+  code_hash TEXT UNIQUE NOT NULL,
+  type TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  max_uses INTEGER NOT NULL DEFAULT 1,
+  used_count INTEGER DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  active INTEGER DEFAULT 1,
+  created_by TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_promos_exp ON promo_codes(expires_at);
