@@ -481,6 +481,7 @@ function renderGameGrid() {
   grid.innerHTML = GAMES.map(
     (g) => `
     <button class="game-card ${g.wide ? "wide" : ""}" data-game="${g.id}">
+      <span class="gcard-art" aria-hidden="true"><svg><use href="#${g.icon}"/></svg></span>
       <span class="gicon"><svg><use href="#${g.icon}"/></svg></span>
       <span class="gname">${g.name}</span>
       <span class="gsub">${g.sub}</span>
