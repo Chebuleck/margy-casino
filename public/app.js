@@ -88,9 +88,6 @@ function toast(text) {
 
 function showLogin() {
   hideBoot();
-  const inApp = /Sloty67\//.test(navigator.userAgent) || new URLSearchParams(location.search).has("app");
-  const loginBtn = $("#margy-login");
-  if (loginBtn) loginBtn.href = "/auth/start" + (inApp ? "?app=1" : "");
   $("#login").hidden = false;
   $("#app").hidden = true;
   $("#game").hidden = true;
@@ -2262,17 +2259,6 @@ $("#open-deposit").addEventListener("click", depositSheet);
 $("#open-withdraw").addEventListener("click", withdrawSheet);
 $("#chips-pill").addEventListener("click", () => setTab("wallet"));
 $("#coins-pill").addEventListener("click", () => setTab("wallet"));
-$("#ticket-use").addEventListener("click", async () => {
-  const code = ($("#ticket-code")?.value || "").trim();
-  if (!/^\d{6}$/.test(code)) return toast("Введи 6 цифр с страницы возврата в браузере");
-  try {
-    const data = await api("/api/auth/exchange-code", { code });
-    apply(data);
-    toast("Ты вошёл");
-  } catch (error) {
-    toast(error.message);
-  }
-});
 $("#demo-toggle").addEventListener("click", async (event) => {
   const btn = event.currentTarget;
   btn.disabled = true;

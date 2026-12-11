@@ -295,26 +295,7 @@ test("unauthenticated calls are rejected", async () => {
   close();
 });
 
-test("auth ticket exchange creates a session exactly once", async () => {
-  const { env, alice, close } = await setup();
-  const { sha256Hex } = await import("../src/fair.js");
-  const state = await alice.get("/api/state");
-  const ticket = "one-time-ticket-value";
-  await env.DB.prepare("INSERT INTO auth_tickets (hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256Hex(ticket), state.data.user.id, Math.floor(Date.now() / 1000) + 120)
-    .run();
-  const fresh = new Client(undefined, env);
-  const exchanged = await fresh.get(`/api/auth/exchange?ticket=${ticket}`);
-  assert.equal(exchanged.status, 302);
-  const after = await fresh.get("/api/state");
-  assert.equal(after.status, 200);
-  const replayClient = new Client(undefined, env);
-  const replay = await replayClient.get(`/api/auth/exchange?ticket=${ticket}`);
-  assert.equal(replay.status, 302);
-  const replayState = await replayClient.get("/api/state");
-  assert.equal(replayState.status, 401);
-  close();
-});
+;
 
 test("coinflip settles with exact balance math", async () => {
   const { alice, close } = await setup();
@@ -448,22 +429,4 @@ test("american roulette straight bet on double zero settles exactly", async () =
   close();
 });
 
-test("auth code exchange creates a session once", async () => {
-  const { env, alice, close } = await setup();
-  const { sha256Hex } = await import("../src/fair.js");
-  const state = await alice.get("/api/state");
-  await env.DB.prepare("INSERT INTO auth_tickets (hash, user_id, expires_at, code_hash) VALUES (?, ?, ?, ?)")
-    .bind("hash-code-1", state.data.user.id, Math.floor(Date.now() / 1000) + 300, await sha256Hex("654321"))
-    .run();
-  const fresh = new Client(undefined, env);
-  const wrong = await fresh.post("/api/auth/exchange-code", { code: "111111" });
-  assert.equal(wrong.status, 400);
-  const exchanged = await fresh.post("/api/auth/exchange-code", { code: "654321" });
-  assert.equal(exchanged.status, 200);
-  assert.equal(exchanged.data.ok, true);
-  const after = await fresh.get("/api/state");
-  assert.equal(after.status, 200);
-  const replay = await new Client(undefined, env).post("/api/auth/exchange-code", { code: "654321" });
-  assert.equal(replay.status, 400);
-  close();
-});
+;

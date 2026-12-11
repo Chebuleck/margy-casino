@@ -834,6 +834,3 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
 .creator-crown-sm{width:22px;height:22px;flex:0 0 auto}
 .creator-crown-sm svg{width:19px;height:19px}
 
-.ticket-field{width:100%;text-align:left;margin-top:16px}
-.ticket-field .input{text-align:center;font-size:20px;letter-spacing:.3em;font-weight:700}
-#ticket-use{margin-top:12px}

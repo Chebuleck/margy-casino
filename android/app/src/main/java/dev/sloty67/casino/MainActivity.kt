@@ -21,7 +21,6 @@ class MainActivity : Activity() {
         webView = WebView(this)
         setContentView(webView)
 
-        webView.settings.userAgentString = webView.settings.userAgentString + " Sloty67/1.0"
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.builtInZoomControls = false
@@ -37,11 +36,6 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
-                val uri = runCatching { Uri.parse(url) }.getOrNull()
-                if (uri?.host == "casino.sloty67.workers.dev" && uri.path?.startsWith("/auth/start") == true) {
-                    openExternal(url)
-                    return true
-                }
                 if (isAllowed(url)) return false
                 openExternal(url)
                 return true
@@ -68,7 +62,7 @@ class MainActivity : Activity() {
             }
         }
 
-        webView.loadUrl(intentUrl(intent) ?: (HOME_URL + "?app=1"))
+        webView.loadUrl(intentUrl(intent) ?: HOME_URL)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -87,10 +81,6 @@ class MainActivity : Activity() {
 
     private fun intentUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        if (data.scheme == "sloty67") {
-            val ticket = data.getQueryParameter("ticket") ?: return null
-            return "https://casino.sloty67.workers.dev/api/auth/exchange?ticket=$ticket"
-        }
         val url = data.toString()
         return url.takeIf { isAllowed(it) }
     }
