@@ -709,7 +709,7 @@ async function statePayload(env, user, extra = {}) {
   const boardRows =
     (await q.all(
       env.DB,
-      "SELECT l.user_id, u.nickname, u.handle, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
+      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
       day.day
     )).results || [];
   const leaderboard = boardRows.map((row) => ({
@@ -719,6 +719,7 @@ async function statePayload(env, user, extra = {}) {
     wagered: row.wagered,
     won: row.won,
     me: row.user_id === fresh.id,
+    admin: isAdmin(env, row),
   }));
   const myRank = day.wagered > 0
     ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
@@ -882,12 +883,14 @@ async function handleAdminPanel(env, user, url) {
     (
       await q.all(
         env.DB,
-        "SELECT u.id, u.handle, u.nickname, u.avatar, COALESCE(SUM(l.wagered), 0) AS wagered, COALESCE(SUM(l.won), 0) AS won, COALESCE(SUM(l.lost), 0) AS lost " +
+        "SELECT u.id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, COALESCE(SUM(l.wagered), 0) AS wagered, COALESCE(SUM(l.won), 0) AS won, COALESCE(SUM(l.lost), 0) AS lost " +
           "FROM limits l JOIN users u ON u.id = l.user_id GROUP BY u.id ORDER BY wagered DESC LIMIT 10"
       )
     ).results || [];
   const appNow = await appRow(env);
   const profitToday = totals.lost - totals.won + (feesToday.total || 0);
+  for (const u of users) u.admin = isAdmin(env, u);
+  for (const u of topPlayers) u.admin = isAdmin(env, u);
   const deposits =
     (
       await q.all(

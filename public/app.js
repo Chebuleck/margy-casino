@@ -204,7 +204,7 @@ function renderLeaderboard() {
         const ava = /^https?:\/\//.test(row.avatar || "")
           ? `<img src="${escapeAttr(row.avatar)}" alt="" loading="lazy">`
           : `<svg><use href="#i-user"/></svg>`;
-        return `<div class="lb-row${row.me ? " me" : ""}"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name">${name}<small>${fmt(row.wagered)} M оборота</small></span><b class="lb-won">+${fmt(row.won)}</b></div>`;
+        return `<div class="lb-row${row.me ? " me" : ""}"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name${row.admin ? " grad-name" : ""}">${name}<small>${fmt(row.wagered)} M оборота</small></span>${row.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<b class="lb-won">+${fmt(row.won)}</b></div>`;
       })
       .join("") + mine;
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
@@ -295,7 +295,7 @@ function renderAdmin(admin) {
     ? o.topPlayers
         .map(
           (u, i) =>
-            `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${i + 1}. ${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>оборот ${fmt(u.wagered)} M · выиграл ${fmt(u.won)} · проиграл ${fmt(u.lost)}</small></span></div>`
+            `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${i + 1}. ${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>оборот ${fmt(u.wagered)} M · выиграл ${fmt(u.won)} · проиграл ${fmt(u.lost)}</small></span>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}</div>`
         )
         .join("")
     : `<div class="empty">Топ игроков пустой.</div>`;
@@ -304,7 +304,7 @@ function renderAdmin(admin) {
         .map((u) => {
           const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
           const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
-          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</button></span></div>`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${escapeHtml(u.nickname || u.handle || "Игрок")}</b>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</button></span></div>`;
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;
@@ -2276,6 +2276,9 @@ $("#demo-toggle").addEventListener("click", async (event) => {
   }
 });
 $("#creator-crown").addEventListener("click", () => toast("Создатель лудика"));
+document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-creator]")) toast("Создатель лудика");
+});
 $("#demo-faucet").addEventListener("click", async () => {
   try {
     const data = await api("/api/wallet/faucet", {});

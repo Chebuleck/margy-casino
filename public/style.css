@@ -829,3 +829,7 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
 .creator-crown svg{width:25px;height:25px;filter:drop-shadow(0 0 6px rgba(255,216,77,.45))}
 .creator-crown:active{transform:scale(.88)}
 .creator-crown:focus-visible{outline:2px solid var(--md-sys-color-primary);outline-offset:2px;border-radius:8px}
+
+.grad-name{background:linear-gradient(90deg,#ff5fa2,#b16bff 45%,#5fb2ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.creator-crown-sm{width:22px;height:22px;flex:0 0 auto}
+.creator-crown-sm svg{width:19px;height:19px}
