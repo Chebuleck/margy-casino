@@ -434,6 +434,21 @@ function sanitizeRound(row) {
       nextMultiplier: state.nextMultiplier || 0,
       remaining: state.remaining || null,
     };
+  } else if (row.game === "blackjack") {
+    base.state = {
+      player: Array.isArray(state.player) ? state.player : [],
+      dealerUp: (state.dealer || [])[0] || null,
+      dealerCount: (state.dealer || []).length,
+      playerValue: state.player ? G.bjValue(state.player).total : 0,
+    };
+  } else if (row.game === "hilo") {
+    base.state = {
+      baseCard: state.baseCard || null,
+      multHigher: state.multHigher || 0,
+      multLower: state.multLower || 0,
+    };
+  } else if (row.game === "coinflip") {
+    base.state = { choice: state.choice || "heads" };
   }
   return base;
 }
@@ -1355,6 +1370,184 @@ async function handleSlots(env, user, body) {
   return statePayload(env, user, { round: sanitizeRound(round) });
 }
 
+async function handleCoinFlip(env, user, body) {
+  const choice = body.choice === "tails" ? "tails" : "heads";
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, "coinflip", body.bet, body.idem, { state: { choice } });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
+  const side = G.coinFlipSide(floats[0]);
+  const win = side === choice;
+  const multiplier = win ? G.COINFLIP_MULTIPLIER : 0;
+  const payout = win ? Math.floor(started.round.bet * multiplier) : 0;
+  const round = await finishInstant(env, started.round, payout, { choice, side, win, multiplier }, multiplier);
+  return statePayload(env, user, { round: sanitizeRound(round) });
+}
+
+async function handleHiloStart(env, user, body) {
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, "hilo", body.bet, body.idem, { state: { pending: true } });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 2);
+  const baseRank = G.hiloRankIndex(floats[0]);
+  const secondRank = G.hiloSecondRank(baseRank, floats[1]);
+  const baseCard = { rank: G.BJ_RANKS[baseRank], suit: "♠" };
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET state_json = ? WHERE id = ? AND status = 'running'",
+    JSON.stringify({
+      baseRank,
+      secondRank,
+      baseCard,
+      multHigher: G.hiloMultiplier(baseRank, "higher"),
+      multLower: G.hiloMultiplier(baseRank, "lower"),
+    }),
+    started.round.id
+  );
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", started.round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleHiloGuess(env, user, body) {
+  const dir = body.dir === "lower" ? "lower" : "higher";
+  const round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'hilo'",
+    String(body.id || ""),
+    user.id
+  );
+  if (!round) throw new HttpError("Игра не найдена", 404);
+  if (round.status !== "running") throw new HttpError("Игра уже завершена", 409);
+  const state = JSON.parse(round.state_json || "{}");
+  if (typeof state.secondRank !== "number" || typeof state.baseRank !== "number") {
+    throw new HttpError("Раунд ещё не готов", 409);
+  }
+  if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+  const win = dir === "higher" ? state.secondRank > state.baseRank : state.secondRank < state.baseRank;
+  const multiplier = win ? (dir === "higher" ? state.multHigher : state.multLower) : 0;
+  const payout = win ? Math.floor(round.bet * multiplier) : 0;
+  const result = {
+    baseRank: state.baseRank,
+    secondRank: state.secondRank,
+    baseCard: state.baseCard,
+    secondCard: { rank: G.BJ_RANKS[state.secondRank], suit: "♠" },
+    dir,
+    win,
+    multiplier,
+    tie: state.secondRank === state.baseRank,
+  };
+  await finalizeRound(env, round, payout, result, multiplier);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function bjSettle(env, user, round, state, outcomeOverride = "") {
+  if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+  const dealer = [...(state.dealer || [])];
+  const deck = [...(state.deck || [])];
+  if (!outcomeOverride && !G.bjIsBlackjack(state.player) && !G.bjIsBlackjack(dealer)) {
+    while (G.bjValue(dealer).total < 17 && deck.length) dealer.push(deck.shift());
+  }
+  const payout = G.bjPayout(round.bet, state.player, dealer);
+  const pv = G.bjValue(state.player).total;
+  const dv = G.bjValue(dealer).total;
+  let outcome = outcomeOverride;
+  if (!outcome) {
+    outcome =
+      pv > 21
+        ? "bust"
+        : G.bjIsBlackjack(state.player)
+          ? "blackjack"
+          : dv > 21 || pv > dv
+            ? "win"
+            : pv === dv
+              ? "push"
+              : "lose";
+  }
+  const result = {
+    player: state.player,
+    dealer,
+    playerValue: pv,
+    dealerValue: dv,
+    outcome,
+    win: payout > round.bet,
+    blackjack: G.bjIsBlackjack(state.player),
+  };
+  const multiplier = round.bet ? Math.round((payout / round.bet) * 10000) / 10000 : 0;
+  await finalizeRound(env, round, payout, result, multiplier);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function bjLoadRunning(env, user, body) {
+  const round = await q.one(
+    env.DB,
+    "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = 'blackjack'",
+    String(body.id || ""),
+    user.id
+  );
+  if (!round) throw new HttpError("Игра не найдена", 404);
+  if (round.status !== "running") throw new HttpError("Игра уже завершена", 409);
+  return round;
+}
+
+async function handleBlackjackStart(env, user, body) {
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, "blackjack", body.bet, body.idem, { state: { pending: true } });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, G.BJ_DECKS * 52);
+  const shoe = G.bjShoe(floats);
+  const state = { deck: shoe.slice(4), player: [shoe[0], shoe[2]], dealer: [shoe[1], shoe[3]] };
+  if (G.bjIsBlackjack(state.player) || G.bjIsBlackjack(state.dealer)) {
+    return bjSettle(env, user, started.round, state, "");
+  }
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET state_json = ? WHERE id = ? AND status = 'running'",
+    JSON.stringify(state),
+    started.round.id
+  );
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", started.round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleBlackjackHit(env, user, body) {
+  const round = await bjLoadRunning(env, user, body);
+  const state = JSON.parse(round.state_json || "{}");
+  if (!Array.isArray(state.deck) || !state.deck.length || !Array.isArray(state.player)) {
+    throw new HttpError("Раунд ещё не готов", 409);
+  }
+  const deck = [...state.deck];
+  const player = [...state.player, deck.shift()];
+  const next = { ...state, deck, player };
+  const value = G.bjValue(player).total;
+  if (value > 21) return bjSettle(env, user, round, next, "bust");
+  if (value === 21) return bjSettle(env, user, round, next, "");
+  const applied = await q.run(
+    env.DB,
+    "UPDATE rounds SET state_json = ? WHERE id = ? AND status = 'running'",
+    JSON.stringify(next),
+    round.id
+  );
+  if (!applied.meta.changes) throw new HttpError("Игра уже завершена", 409);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function handleBlackjackStand(env, user, body) {
+  const round = await bjLoadRunning(env, user, body);
+  const state = JSON.parse(round.state_json || "{}");
+  if (!Array.isArray(state.player) || !Array.isArray(state.dealer)) {
+    throw new HttpError("Раунд ещё не готов", 409);
+  }
+  return bjSettle(env, user, round, state, "");
+}
+
 const ROULETTE_TYPES = new Set([
   "straight", "red", "black", "even", "odd", "low", "high", "dozen", "column",
 ]);
@@ -1856,6 +2049,12 @@ async function route(request, env) {
     if (path === "/api/games/crash/start" && method === "POST") return json(await handleCrashStart(env, user, body));
     if (path === "/api/games/crash/status" && method === "GET") return handleCrashStatus(env, user, url);
     if (path === "/api/games/crash/cashout" && method === "POST") return json(await handleCrashCashout(env, user, body));
+    if (path === "/api/games/coinflip" && method === "POST") return json(await handleCoinFlip(env, user, body));
+    if (path === "/api/games/hilo/start" && method === "POST") return json(await handleHiloStart(env, user, body));
+    if (path === "/api/games/hilo/guess" && method === "POST") return json(await handleHiloGuess(env, user, body));
+    if (path === "/api/games/blackjack/start" && method === "POST") return json(await handleBlackjackStart(env, user, body));
+    if (path === "/api/games/blackjack/hit" && method === "POST") return json(await handleBlackjackHit(env, user, body));
+    if (path === "/api/games/blackjack/stand" && method === "POST") return json(await handleBlackjackStand(env, user, body));
     return json({ error: "Неизвестный адрес" }, 404);
   }
 

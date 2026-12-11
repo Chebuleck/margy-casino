@@ -776,3 +776,26 @@ body{font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;background
 .hero-card{flex-wrap:wrap}
 .hero-card .btn{flex:0 0 auto}
 .hero-text{min-width:0}
+
+.bj-table{display:flex;flex-direction:column;gap:18px;padding:20px 16px;border-radius:var(--md-sys-shape-corner-large);background:radial-gradient(420px 220px at 50% 0%,rgba(154,214,201,.16),transparent 70%),var(--md-sys-color-primary-container);border:1px solid var(--md-sys-color-outline-variant)}
+.bj-row{display:flex;flex-direction:column;gap:10px}
+.bj-label{font-size:14px;font-weight:600;color:var(--md-sys-color-on-primary-container);letter-spacing:.1px}
+.bj-label b{color:var(--md-sys-color-primary);font-variant-numeric:tabular-nums}
+.bj-cards{display:flex;flex-wrap:wrap;gap:8px;min-height:80px;align-items:center}
+.bj-empty{color:var(--md-sys-color-on-primary-container);opacity:.6}
+.bj-card{width:56px;height:80px;border-radius:10px;background:#eef7f2;color:#12211b;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:var(--md-sys-elevation-level1)}
+.bj-card b{font-size:24px;line-height:1}
+.bj-card i{font-style:normal;font-size:22px;line-height:1}
+.bj-card.red{color:#b3372f}
+.bj-card.back{background:repeating-linear-gradient(45deg,var(--md-sys-color-secondary-container) 0 10px,var(--md-sys-color-surface-container-high) 10px 20px);border:2px solid rgba(255,255,255,.25)}
+.coin-stage{display:flex;flex-direction:column;align-items:center;gap:14px;padding:26px 0 6px}
+.coin{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe89a,#e9ce7a 55%,#b98b28);border:6px solid #a97a1e;display:grid;place-items:center;font-weight:900;font-size:26px;color:#5c4300;letter-spacing:.04em;box-shadow:var(--md-sys-elevation-level2)}
+.coin.flipping{animation:coinFlip .9s var(--md-sys-motion-easing-standard)}
+@keyframes coinFlip{0%{transform:rotateY(0) scale(1)}50%{transform:rotateY(720deg) scale(1.06)}100%{transform:rotateY(1440deg) scale(1)}}
+.coin-label{font-size:14px;color:var(--muted);font-weight:600}
+.hilo-stage{display:flex;align-items:center;justify-content:center;gap:18px;padding:20px 0 4px}
+.hilo-side{display:flex;flex-direction:column;align-items:center;gap:10px}
+.hilo-vs{font-size:30px;font-weight:800;color:var(--md-sys-color-primary)}
+.hilo-stage .bj-card{width:96px;height:138px}
+.hilo-stage .bj-card b{font-size:40px}
+.hilo-stage .bj-card i{font-size:36px}

@@ -10,6 +10,9 @@ const GAMES = [
   { id: "mines", name: "Mines", sub: "Открывай клетки", tag: "5×5", icon: "i-bomb" },
   { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-slots" },
   { id: "roulette", name: "Roulette", sub: "Европейская, 0–36", tag: "шанс 48.6%", icon: "i-roulette" },
+  { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер стоит на 17", tag: "блэкджек 3:2", icon: "i-cards", wide: true },
+  { id: "coinflip", name: "CoinFlip", sub: "Орёл или решка", tag: "×1.96", icon: "i-coin" },
+  { id: "hilo", name: "Hi-Lo", sub: "Следующая карта выше или ниже", tag: "по шансам", icon: "i-hilo" },
 ];
 
 const SYMBOLS = {
@@ -35,6 +38,9 @@ const S = {
   mines: { bet: 20, mines: 3, round: null, busy: false },
   slots: { bet: 20, busy: false },
   roulette: { chip: 10, bets: [], busy: false, wheelAngle: 0, ballAngle: 0, ballRadius: 116, animSeq: 0 },
+  bj: { bet: 20, round: null, busy: false },
+  coin: { bet: 20, choice: "heads", busy: false, last: null },
+  hilo: { bet: 20, round: null, busy: false, last: null },
 };
 
 class ApiError extends Error {
@@ -422,6 +428,9 @@ function renderGame() {
   else if (S.game === "mines") renderMines();
   else if (S.game === "slots") renderSlots();
   else if (S.game === "roulette") renderRoulette();
+  else if (S.game === "blackjack") renderBlackjack();
+  else if (S.game === "coinflip") renderCoinFlip();
+  else if (S.game === "hilo") renderHilo();
 }
 
 function betRow(id, value, min, max, step = 10) {
@@ -1055,6 +1064,229 @@ function renderSlots() {
   wireBetRow(body, "slots-bet", (v) => (S.slots.bet = v));
   if (last) highlightReels(last.result.symbols);
   $("#slots-spin", body).addEventListener("click", spinSlots);
+}
+
+function bjCardHtml(card) {
+  const red = card.suit === "♥" || card.suit === "♦";
+  return `<span class="bj-card${red ? " red" : ""}"><b>${escapeHtml(card.rank)}</b><i>${escapeHtml(card.suit)}</i></span>`;
+}
+
+function bjBanner(round) {
+  if (!round || round.status !== "settled") return "";
+  const r = round.result || {};
+  const titles = {
+    blackjack: "Блэкджек!",
+    win: "Выигрыш",
+    push: "Ничья — ставка возвращена",
+    bust: "Перебор",
+    lose: "Проигрыш дилеру",
+  };
+  const win = (round.payout || 0) > round.bet;
+  const title = win ? `+${fmt(round.payout)}` : titles[r.outcome] || "Пусто";
+  const sub = `ты ${r.playerValue} · дилер ${r.dealerValue}${r.blackjack ? " · блэкджек платит 3:2" : ""}`;
+  return `<div class="result-banner ${win ? "win" : round.payout > 0 ? "" : "lose"}"><div class="rb-title">${escapeHtml(title)}</div><div class="rb-sub">${escapeHtml(sub)}</div></div>`;
+}
+
+function renderBlackjack() {
+  const cfg = S.data.config;
+  const body = $("#game-body");
+  const round = S.bj.round;
+  const running = round && round.status === "running";
+  const st = running ? round.state || {} : null;
+  const res = round && round.status === "settled" ? round.result || {} : null;
+  const dealerCards = running
+    ? [st.dealerUp, ...Array(Math.max(0, (st.dealerCount || 1) - 1)).fill(null)]
+    : res?.dealer || [];
+  const dealerValue = running ? "?" : res ? res.dealerValue : "";
+  const playerCards = running ? st.player || [] : res?.player || [];
+  const playerValue = running ? st.playerValue : res ? res.playerValue : "";
+  body.innerHTML = `
+    <div class="bj-table">
+      <div class="bj-row">
+        <span class="bj-label">Дилер ${dealerValue !== "" ? `<b>${dealerValue}</b>` : ""}</span>
+        <span class="bj-cards">${dealerCards.map((c) => (c ? bjCardHtml(c) : `<span class="bj-card back"></span>`)).join("") || `<span class="bj-empty">—</span>`}</span>
+      </div>
+      <div class="bj-row">
+        <span class="bj-label">Ты ${playerValue !== "" ? `<b>${playerValue}</b>` : ""}</span>
+        <span class="bj-cards">${playerCards.map(bjCardHtml).join("") || `<span class="bj-empty">—</span>`}</span>
+      </div>
+    </div>
+    <div id="bj-banner">${round ? bjBanner(round) : ""}</div>
+    <div class="panel mt14">
+      <div class="field"><span>Ставка</span></div>
+      ${betRow("bj-bet", S.bj.bet, cfg.minBet, cfg.maxBet)}
+      <div class="row mt14" style="gap:8px">
+        <button class="btn btn-primary btn-lg" id="bj-start" ${running ? "disabled" : ""}>Раздать</button>
+        <button class="btn btn-tonal btn-lg" id="bj-hit" ${running ? "" : "disabled"}>Ещё</button>
+        <button class="btn btn-outline btn-lg" id="bj-stand" ${running ? "" : "disabled"}>Хватит</button>
+      </div>
+      <p class="sheet-note">Блэкджек платит 3:2, дилер стоит на всех 17. Макс. выплата за раунд сейчас — ${fmt(cfg.maxWin)} M.</p>
+    </div>`;
+  wireBetRow(body, "bj-bet", (v) => (S.bj.bet = v));
+  $("#bj-start", body).addEventListener("click", bjStart);
+  $("#bj-hit", body).addEventListener("click", () => bjMove("hit"));
+  $("#bj-stand", body).addEventListener("click", () => bjMove("stand"));
+}
+
+async function bjStart() {
+  if (S.bj.busy) return;
+  S.bj.busy = true;
+  try {
+    const data = await api("/api/games/blackjack/start", { bet: S.bj.bet, idem: crypto.randomUUID() });
+    apply(data);
+    S.bj.round = data.round;
+    renderBlackjack();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    S.bj.busy = false;
+  }
+}
+
+async function bjMove(kind) {
+  if (S.bj.busy || !S.bj.round || S.bj.round.status !== "running") return;
+  S.bj.busy = true;
+  try {
+    const data = await api(`/api/games/blackjack/${kind}`, { id: S.bj.round.id });
+    apply(data);
+    S.bj.round = data.round;
+    renderBlackjack();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    S.bj.busy = false;
+  }
+}
+
+function renderCoinFlip() {
+  const cfg = S.data.config;
+  const body = $("#game-body");
+  const last = S.coin.last;
+  const face = last ? (last.result.side === "heads" ? "ОРЁЛ" : "РЕШКА") : "67";
+  body.innerHTML = `
+    <div class="coin-stage">
+      <div class="coin" id="coin-face">${face}</div>
+      <div class="coin-label" id="coin-label">${last ? `выпало: ${last.result.side === "heads" ? "орёл" : "решка"}` : "выбери сторону и подбрось"}</div>
+    </div>
+    <div id="coin-banner">${last ? coinBanner(last) : ""}</div>
+    <div class="panel mt14">
+      <div class="field"><span>Ставка</span></div>
+      ${betRow("coin-bet", S.coin.bet, cfg.minBet, cfg.maxBet)}
+      <div class="field mt14"><span>Сторона</span></div>
+      <div class="seg" id="coin-choice">
+        <button data-choice="heads" class="${S.coin.choice === "heads" ? "on" : ""}">Орёл</button>
+        <button data-choice="tails" class="${S.coin.choice === "tails" ? "on" : ""}">Решка</button>
+      </div>
+      <button class="btn btn-primary btn-lg mt14" id="coin-flip">Подбросить · ×1.96</button>
+    </div>`;
+  wireBetRow(body, "coin-bet", (v) => (S.coin.bet = v));
+  $$("#coin-choice button", body).forEach((b) =>
+    b.addEventListener("click", () => {
+      S.coin.choice = b.dataset.choice;
+      renderCoinFlip();
+    })
+  );
+  $("#coin-flip", body).addEventListener("click", flipCoin);
+}
+
+function coinBanner(round) {
+  if (round.result.win) {
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">монетка угадана · ×${Number(round.result.multiplier).toFixed(2)}</div></div>`;
+  }
+  return `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">выпало: ${round.result.side === "heads" ? "орёл" : "решка"}</div></div>`;
+}
+
+async function flipCoin() {
+  if (S.coin.busy) return;
+  S.coin.busy = true;
+  const face = $("#coin-face");
+  if (face) face.classList.add("flipping");
+  try {
+    const data = await api("/api/games/coinflip", { bet: S.coin.bet, choice: S.coin.choice, idem: crypto.randomUUID() });
+    apply(data);
+    S.coin.last = data.round;
+    renderCoinFlip();
+  } catch (error) {
+    toast(error.message);
+    if (face) face.classList.remove("flipping");
+  } finally {
+    S.coin.busy = false;
+  }
+}
+
+function renderHilo() {
+  const cfg = S.data.config;
+  const body = $("#game-body");
+  const round = S.hilo.round;
+  const running = round && round.status === "running";
+  const baseCard = running ? round.state?.baseCard : round?.status === "settled" ? round.result?.baseCard : null;
+  const secondCard = round && round.status === "settled" ? round.result?.secondCard : null;
+  body.innerHTML = `
+    <div class="hilo-stage">
+      <div class="hilo-side">
+        <span class="bj-label">Карта</span>
+        ${baseCard ? bjCardHtml(baseCard) : `<span class="bj-card back"></span>`}
+      </div>
+      <div class="hilo-vs">→</div>
+      <div class="hilo-side">
+        <span class="bj-label">Следующая</span>
+        ${secondCard ? bjCardHtml(secondCard) : `<span class="bj-card back"></span>`}
+      </div>
+    </div>
+    <div id="hilo-banner">${round && round.status === "settled" ? hiloBanner(round) : ""}</div>
+    <div class="panel mt14">
+      <div class="field"><span>Ставка</span></div>
+      ${betRow("hilo-bet", S.hilo.bet, cfg.minBet, cfg.maxBet)}
+      ${running ? `
+      <div class="field mt14"><span>Следующая карта</span></div>
+      <div class="seg" id="hilo-guess">
+        <button data-dir="lower">Ниже · ×${Number(round.state.multLower || 0).toFixed(2)}</button>
+        <button data-dir="higher">Выше · ×${Number(round.state.multHigher || 0).toFixed(2)}</button>
+      </div>` : `<button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</button>`}
+      <p class="sheet-note">Равная карта — проигрыш. Выплата считается по точным шансам ×0.97.</p>
+    </div>`;
+  wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
+  const startBtn = $("#hilo-start", body);
+  if (startBtn) startBtn.addEventListener("click", hiloStart);
+  $$("#hilo-guess button", body).forEach((b) => b.addEventListener("click", () => hiloGuess(b.dataset.dir)));
+}
+
+function hiloBanner(round) {
+  const r = round.result || {};
+  if (r.win) {
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ×${Number(r.multiplier).toFixed(2)}</div></div>`;
+  }
+  return `<div class="result-banner lose"><div class="rb-title">${r.tie ? "Равная карта — мимо" : "Мимо"}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)}</div></div>`;
+}
+
+async function hiloStart() {
+  if (S.hilo.busy) return;
+  S.hilo.busy = true;
+  try {
+    const data = await api("/api/games/hilo/start", { bet: S.hilo.bet, idem: crypto.randomUUID() });
+    apply(data);
+    S.hilo.round = data.round;
+    renderHilo();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    S.hilo.busy = false;
+  }
+}
+
+async function hiloGuess(dir) {
+  if (S.hilo.busy || !S.hilo.round || S.hilo.round.status !== "running") return;
+  S.hilo.busy = true;
+  try {
+    const data = await api("/api/games/hilo/guess", { id: S.hilo.round.id, dir });
+    apply(data);
+    S.hilo.round = data.round;
+    renderHilo();
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    S.hilo.busy = false;
+  }
 }
 
 function slotsBanner(round) {

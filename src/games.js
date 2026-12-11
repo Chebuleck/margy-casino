@@ -136,3 +136,102 @@ export function rouletteReturn(bet, number) {
 export function rouletteTotalReturn(bets, number) {
   return bets.reduce((sum, bet) => sum + rouletteReturn(bet, number), 0);
 }
+
+export const COINFLIP_MULTIPLIER = 1.96;
+
+export function coinFlipSide(f) {
+  return f < 0.5 ? "heads" : "tails";
+}
+
+export const BJ_DECKS = 2;
+export const BJ_RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+export const BJ_SUITS = ["♠", "♥", "♦", "♣"];
+
+export function bjShoe(floats) {
+  const cards = [];
+  for (let d = 0; d < BJ_DECKS; d++) {
+    for (const suit of BJ_SUITS) {
+      for (const rank of BJ_RANKS) cards.push({ rank, suit });
+    }
+  }
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = Math.floor(floats[i % floats.length] * (i + 1));
+    const tmp = cards[i];
+    cards[i] = cards[j];
+    cards[j] = tmp;
+  }
+  return cards;
+}
+
+export function bjValue(hand) {
+  let total = 0;
+  let aces = 0;
+  for (const card of hand) {
+    if (card.rank === "A") {
+      aces++;
+      total += 11;
+    } else if (card.rank === "K" || card.rank === "Q" || card.rank === "J") {
+      total += 10;
+    } else {
+      total += Number(card.rank);
+    }
+  }
+  while (total > 21 && aces > 0) {
+    total -= 10;
+    aces--;
+  }
+  return { total, soft: aces > 0 };
+}
+
+export function bjIsBlackjack(hand) {
+  return hand.length === 2 && bjValue(hand).total === 21;
+}
+
+export function bjPayout(bet, player, dealer) {
+  const amount = Math.floor(Number(bet)) || 0;
+  if (amount <= 0) return 0;
+  const pv = bjValue(player).total;
+  const dv = bjValue(dealer).total;
+  const pBJ = bjIsBlackjack(player);
+  const dBJ = bjIsBlackjack(dealer);
+  if (pv > 21) return 0;
+  if (pBJ && dBJ) return amount;
+  if (pBJ) return Math.floor(amount * 2.5);
+  if (dBJ) return 0;
+  if (dv > 21 || pv > dv) return amount * 2;
+  if (pv === dv) return amount;
+  return 0;
+}
+
+export function hiloRankIndex(f) {
+  return Math.min(12, Math.floor(f * 13));
+}
+
+export function hiloRemainingCounts(baseRank) {
+  return BJ_RANKS.map((_, rank) => (rank === baseRank ? 3 : 4));
+}
+
+export function hiloSecondRank(baseRank, f) {
+  let pick = Math.min(50, Math.floor(f * 51));
+  const counts = hiloRemainingCounts(baseRank);
+  for (let rank = 0; rank < 13; rank++) {
+    if (pick < counts[rank]) return rank;
+    pick -= counts[rank];
+  }
+  return 12;
+}
+
+export function hiloWinCount(baseRank, dir) {
+  const counts = hiloRemainingCounts(baseRank);
+  let win = 0;
+  for (let rank = 0; rank < 13; rank++) {
+    if (dir === "higher" ? rank > baseRank : rank < baseRank) win += counts[rank];
+  }
+  return win;
+}
+
+export function hiloMultiplier(baseRank, dir) {
+  const win = hiloWinCount(baseRank, dir);
+  if (!win) return 0;
+  return Math.floor((0.97 / (win / 51)) * 100) / 100;
+}

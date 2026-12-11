@@ -310,3 +310,66 @@ test("auth ticket exchange creates a session exactly once", async () => {
   assert.equal(replayState.status, 401);
   close();
 });
+
+test("coinflip settles with exact balance math", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "cf-dep" });
+  const before = (await alice.get("/api/state")).data.chips;
+  const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "cf-1" });
+  assert.equal(flip.status, 200);
+  const round = flip.data.round;
+  assert.equal(round.game, "coinflip");
+  assert.ok(round.payout === 0 || round.payout === 19);
+  assert.equal(round.result.win, round.payout > 0);
+  const after = (await alice.get("/api/state")).data.chips;
+  assert.equal(after, before - 10 + round.payout);
+  close();
+});
+
+test("hilo hides second rank until guess and settles balance", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "hl-dep" });
+  const started = await alice.post("/api/games/hilo/start", { bet: 10, idem: "hl-1" });
+  assert.equal(started.status, 200);
+  const round0 = started.data.round;
+  assert.equal(round0.status, "running");
+  assert.ok(round0.state.baseCard);
+  assert.equal(round0.state.secondRank, undefined);
+  const before = started.data.chips;
+  const guessed = await alice.post("/api/games/hilo/guess", { id: round0.id, dir: "higher" });
+  assert.equal(guessed.status, 200);
+  const round = guessed.data.round;
+  assert.equal(round.status, "settled");
+  assert.ok(typeof round.result.secondRank === "number");
+  assert.equal(guessed.data.chips, before + round.payout);
+  const again = await alice.post("/api/games/hilo/guess", { id: round0.id, dir: "higher" });
+  assert.equal(again.status, 409);
+  close();
+});
+
+test("blackjack flow keeps balance exact and hides the hole card", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "bj-dep" });
+  const started = await alice.post("/api/games/blackjack/start", { bet: 10, idem: "bj-1" });
+  assert.equal(started.status, 200);
+  const round0 = started.data.round;
+  const afterStart = started.data.chips;
+  const playedBet = round0.payout > 0 ? 10 : 10;
+  if (round0.status === "running") {
+    assert.equal(round0.state.player.length, 2);
+    assert.ok(round0.state.dealerUp);
+    assert.equal(round0.state.dealer, undefined);
+    const stood = await alice.post("/api/games/blackjack/stand", { id: round0.id });
+    assert.equal(stood.status, 200);
+    const settled = stood.data.round;
+    assert.equal(settled.status, "settled");
+    assert.ok(settled.result.dealer.length >= 2);
+    assert.ok(settled.result.dealerValue >= 17 || settled.result.outcome === "blackjack" || settled.result.outcome === "bust");
+    assert.equal(stood.data.chips, afterStart + settled.payout);
+    const hitAfter = await alice.post("/api/games/blackjack/hit", { id: round0.id });
+    assert.equal(hitAfter.status, 409);
+  } else {
+    assert.equal(afterStart, 1000 - playedBet + round0.payout);
+  }
+  close();
+});
