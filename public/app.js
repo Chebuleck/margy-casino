@@ -81,6 +81,9 @@ function toast(text) {
 
 function showLogin() {
   hideBoot();
+  const inApp = /Sloty67\//.test(navigator.userAgent) || new URLSearchParams(location.search).has("app");
+  const loginBtn = $("#margy-login");
+  if (loginBtn) loginBtn.href = "/auth/start" + (inApp ? "?app=1" : "");
   $("#login").hidden = false;
   $("#app").hidden = true;
   $("#game").hidden = true;

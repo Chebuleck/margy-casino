@@ -1636,9 +1636,16 @@ async function handleAuthStart(env, request) {
   target.searchParams.set("redirect_uri", base + "/auth/callback");
   target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:grant coins:spend");
   target.searchParams.set("state", state);
-  return redirect(target.toString(), {
+  const response = redirect(target.toString(), {
     "Set-Cookie": cookie("mc_state", state, { maxAge: 600, path: "/auth", secure: url.protocol === "https:" }),
   });
+  if (url.searchParams.get("app") === "1") {
+    response.headers.append(
+      "Set-Cookie",
+      cookie("mc_app", "1", { maxAge: 600, path: "/auth", secure: url.protocol === "https:" })
+    );
+  }
+  return response;
 }
 
 async function handleAuthCallback(env, request) {
@@ -1662,9 +1669,39 @@ async function handleAuthCallback(env, request) {
   }
   const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
+  if (cookies.mc_app === "1") {
+    const ticket = randomHex(32);
+    await q.run(
+      env.DB,
+      "INSERT INTO auth_tickets (hash, user_id, expires_at) VALUES (?, ?, ?)",
+      await sha256Hex(ticket),
+      user.id,
+      nowSec() + 120
+    );
+    return redirect(`sloty67://auth?ticket=${ticket}`);
+  }
   const session = await makeSession(env, user.id);
   return redirect("/", {
     "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
+  });
+}
+
+async function handleAuthExchange(env, request) {
+  const url = new URL(request.url);
+  const ticket = String(url.searchParams.get("ticket") || "");
+  if (!ticket) return redirect("/?error=" + encodeURIComponent("Ссылка входа пустая"));
+  const hash = await sha256Hex(ticket);
+  const row = await q.one(env.DB, "SELECT * FROM auth_tickets WHERE hash = ?", hash);
+  await q.run(env.DB, "DELETE FROM auth_tickets WHERE hash = ?", hash);
+  if (!row || row.expires_at < nowSec()) {
+    return redirect("/?error=" + encodeURIComponent("Ссылка входа устарела, войди ещё раз"));
+  }
+  const user = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", row.user_id);
+  if (!user) return redirect("/?error=" + encodeURIComponent("Пользователь не найден"));
+  await q.run(env.DB, "DELETE FROM auth_tickets WHERE expires_at < ?", nowSec());
+  const session = await makeSession(env, user.id);
+  return redirect("/", {
+    "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: url.protocol === "https:" }),
   });
 }
 
@@ -1722,6 +1759,8 @@ async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS rounds_created ON rounds(created_at DESC)",
     "CREATE INDEX IF NOT EXISTS deposits_status_created ON deposits(status, created_at)",
     "CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen DESC)",
+    "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at)",
   ];
   for (const sql of statements) {
     try {
@@ -1745,7 +1784,12 @@ async function route(request, env) {
     const callbackResponse = await handleAuthCallback(env, request);
     const headers = new Headers(callbackResponse.headers);
     headers.append("Set-Cookie", clearCookie("mc_state", "/auth", url.protocol === "https:"));
+    headers.append("Set-Cookie", clearCookie("mc_app", "/auth", url.protocol === "https:"));
     return new Response(callbackResponse.body, { status: callbackResponse.status, headers });
+  }
+  if (path === "/api/auth/exchange") {
+    await enforceRate(env, `auth-exchange:${clientIp(request)}`, 30);
+    return handleAuthExchange(env, request);
   }
   if (path === "/auth/logout") return handleAuthLogout(env, request);
   if (path === "/api/mock/login") {
