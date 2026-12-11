@@ -77,6 +77,14 @@ class MainActivity : Activity() {
         intentUrl(intent)?.let { webView.loadUrl(it) }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::webView.isInitialized) {
+            val url = webView.url ?: return
+            if (url.contains("/auth/start") || url.endsWith("casino.sloty67.workers.dev/")) webView.reload()
+        }
+    }
+
     private fun intentUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
         if (data.scheme == "sloty67") {

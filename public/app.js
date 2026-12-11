@@ -1949,6 +1949,7 @@ function renderProfile() {
   frameImg.onerror = () => { frameImg.hidden = true; };
   const nickEl = $("#profile-name");
   nickEl.style.fontFamily = "";
+  nickEl.classList.toggle("grad-name", !!user.isAdmin);
   const oldFontStyle = document.getElementById("margy-font-style");
   if (oldFontStyle) oldFontStyle.remove();
   const userFont = user.font || null;

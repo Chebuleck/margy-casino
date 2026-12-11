@@ -820,7 +820,7 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
 .rzero-double{background:linear-gradient(180deg,#2b8a54,#166b3a);border-color:#57b47e}
 
 .profile-name-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.profile-name{background:linear-gradient(90deg,#ff5fa2,#b16bff 45%,#5fb2ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.profile-name.grad-name{background:linear-gradient(90deg,#ff5fa2,#b16bff 45%,#5fb2ff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
 .profile-name-badges{display:inline-flex;align-items:center;gap:4px}
 .name-badge{width:20px;height:20px;border-radius:50%;overflow:hidden;background:var(--md-sys-color-surface-container-highest);display:grid;place-items:center;flex:0 0 auto}
 .name-badge img{width:100%;height:100%;object-fit:contain}

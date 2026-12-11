@@ -1870,7 +1870,7 @@ async function handleAuthStart(env, request) {
   const cfg = config(env);
   if (cfg.mock) return redirect("/api/mock/login");
   const url = new URL(request.url);
-  const state = randomHex(16);
+  const state = randomHex(16) + (url.searchParams.get("app") === "1" ? ".app" : "");
   const base = authBase(env, request);
   const target = new URL(env.MARGY_ID_URL || "https://id.narez.xyz");
   target.searchParams.set("oauth", "1");
@@ -1881,12 +1881,6 @@ async function handleAuthStart(env, request) {
   const response = redirect(target.toString(), {
     "Set-Cookie": cookie("mc_state", state, { maxAge: 600, path: "/auth", secure: url.protocol === "https:" }),
   });
-  if (url.searchParams.get("app") === "1") {
-    response.headers.append(
-      "Set-Cookie",
-      cookie("mc_app", "1", { maxAge: 600, path: "/auth", secure: url.protocol === "https:" })
-    );
-  }
   return response;
 }
 
@@ -1911,20 +1905,37 @@ async function handleAuthCallback(env, request) {
   }
   const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
-  if (cookies.mc_app === "1") {
+  const session = await makeSession(env, user.id);
+  const sessionCookie = cookie("mc_session", session, {
+    maxAge: SESSION_TTL,
+    secure: new URL(request.url).protocol === "https:",
+  });
+  if (String(state).endsWith(".app")) {
     const ticket = randomHex(32);
     await q.run(
       env.DB,
       "INSERT INTO auth_tickets (hash, user_id, expires_at) VALUES (?, ?, ?)",
       await sha256Hex(ticket),
       user.id,
-      nowSec() + 120
+      nowSec() + 300
     );
-    return redirect(`sloty67://auth?ticket=${ticket}`);
+    return redirect(`/auth/return?ticket=${ticket}`, { "Set-Cookie": sessionCookie });
   }
-  const session = await makeSession(env, user.id);
-  return redirect("/", {
-    "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
+  return redirect("/", { "Set-Cookie": sessionCookie });
+}
+
+async function handleAuthReturn(env, request) {
+  const url = new URL(request.url);
+  const ticket = String(url.searchParams.get("ticket") || "");
+  if (!/^[a-f0-9]{64}$/.test(ticket)) return redirect("/");
+  const deepLink = `sloty67://auth?ticket=${ticket}`;
+  const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="1;url=${deepLink}"><title>Слоты 67 — возврат в приложение</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1512;color:#e6f2ee;font-family:system-ui,sans-serif;text-align:center;padding:24px}.box{max-width:340px}a{display:inline-block;margin-top:18px;background:#9ad6c9;color:#05302a;font-weight:800;padding:14px 26px;border-radius:999px;text-decoration:none}small{display:block;margin-top:14px;color:#8fb3a8;line-height:1.5}</style></head><body><div class="box"><h1>Ты вошёл!</h1><p>Возвращаем тебя в приложение…</p><a href="${deepLink}">Открыть приложение</a><small>Если кнопка не сработала — просто вернись в «Слоты 67» и нажми вход ещё раз: в браузере ты уже авторизован.</small></div></body></html>`;
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; navigate-to *; base-uri 'none'",
+    },
   });
 }
 
@@ -1933,8 +1944,7 @@ async function handleAuthExchange(env, request) {
   const ticket = String(url.searchParams.get("ticket") || "");
   if (!ticket) return redirect("/?error=" + encodeURIComponent("Ссылка входа пустая"));
   const hash = await sha256Hex(ticket);
-  const row = await q.one(env.DB, "SELECT * FROM auth_tickets WHERE hash = ?", hash);
-  await q.run(env.DB, "DELETE FROM auth_tickets WHERE hash = ?", hash);
+  const row = await q.one(env.DB, "DELETE FROM auth_tickets WHERE hash = ? RETURNING user_id, expires_at", hash);
   if (!row || row.expires_at < nowSec()) {
     return redirect("/?error=" + encodeURIComponent("Ссылка входа устарела, войди ещё раз"));
   }
@@ -2028,6 +2038,7 @@ async function route(request, env) {
     await enforceRate(env, `auth-start:${clientIp(request)}`, 20);
     return handleAuthStart(env, request);
   }
+  if (path === "/auth/return") return handleAuthReturn(env, request);
   if (path === "/auth/callback") {
     await enforceRate(env, `auth-callback:${clientIp(request)}`, 60);
     const callbackResponse = await handleAuthCallback(env, request);
@@ -2138,7 +2149,7 @@ export default {
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     headers.set("X-Frame-Options", "DENY");
-    if ((response.headers.get("Content-Type") || "").includes("text/html")) {
+    if ((response.headers.get("Content-Type") || "").includes("text/html") && !response.headers.has("Content-Security-Policy")) {
       headers.set(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
