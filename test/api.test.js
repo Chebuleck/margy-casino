@@ -447,3 +447,23 @@ test("american roulette straight bet on double zero settles exactly", async () =
   assert.equal(roundRes.data.chips, before - 10 + round.payout);
   close();
 });
+
+test("auth code exchange creates a session once", async () => {
+  const { env, alice, close } = await setup();
+  const { sha256Hex } = await import("../src/fair.js");
+  const state = await alice.get("/api/state");
+  await env.DB.prepare("INSERT INTO auth_tickets (hash, user_id, expires_at, code_hash) VALUES (?, ?, ?, ?)")
+    .bind("hash-code-1", state.data.user.id, Math.floor(Date.now() / 1000) + 300, await sha256Hex("654321"))
+    .run();
+  const fresh = new Client(undefined, env);
+  const wrong = await fresh.post("/api/auth/exchange-code", { code: "111111" });
+  assert.equal(wrong.status, 400);
+  const exchanged = await fresh.post("/api/auth/exchange-code", { code: "654321" });
+  assert.equal(exchanged.status, 200);
+  assert.equal(exchanged.data.ok, true);
+  const after = await fresh.get("/api/state");
+  assert.equal(after.status, 200);
+  const replay = await new Client(undefined, env).post("/api/auth/exchange-code", { code: "654321" });
+  assert.equal(replay.status, 400);
+  close();
+});

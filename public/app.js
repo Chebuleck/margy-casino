@@ -2262,6 +2262,17 @@ $("#open-deposit").addEventListener("click", depositSheet);
 $("#open-withdraw").addEventListener("click", withdrawSheet);
 $("#chips-pill").addEventListener("click", () => setTab("wallet"));
 $("#coins-pill").addEventListener("click", () => setTab("wallet"));
+$("#ticket-use").addEventListener("click", async () => {
+  const code = ($("#ticket-code")?.value || "").trim();
+  if (!/^\d{6}$/.test(code)) return toast("Введи 6 цифр с страницы возврата в браузере");
+  try {
+    const data = await api("/api/auth/exchange-code", { code });
+    apply(data);
+    toast("Ты вошёл");
+  } catch (error) {
+    toast(error.message);
+  }
+});
 $("#demo-toggle").addEventListener("click", async (event) => {
   const btn = event.currentTarget;
   btn.disabled = true;

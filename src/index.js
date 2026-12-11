@@ -1912,14 +1912,18 @@ async function handleAuthCallback(env, request) {
   });
   if (String(state).endsWith(".app")) {
     const ticket = randomHex(32);
+    const codeNum = new Uint32Array(1);
+    crypto.getRandomValues(codeNum);
+    const code = String(100000 + (codeNum[0] % 900000));
     await q.run(
       env.DB,
-      "INSERT INTO auth_tickets (hash, user_id, expires_at) VALUES (?, ?, ?)",
+      "INSERT INTO auth_tickets (hash, user_id, expires_at, code_hash) VALUES (?, ?, ?, ?)",
       await sha256Hex(ticket),
       user.id,
-      nowSec() + 300
+      nowSec() + 300,
+      await sha256Hex(code)
     );
-    return redirect(`/auth/return?ticket=${ticket}`, { "Set-Cookie": sessionCookie });
+    return redirect(`/auth/return?ticket=${ticket}&code=${code}`, { "Set-Cookie": sessionCookie });
   }
   return redirect("/", { "Set-Cookie": sessionCookie });
 }
@@ -1929,7 +1933,8 @@ async function handleAuthReturn(env, request) {
   const ticket = String(url.searchParams.get("ticket") || "");
   if (!/^[a-f0-9]{64}$/.test(ticket)) return redirect("/");
   const deepLink = `intent://auth?ticket=${ticket}#Intent;scheme=sloty67;package=dev.sloty67.casino;end`;
-  const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="1;url=${deepLink}"><title>Слоты 67 — возврат в приложение</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1512;color:#e6f2ee;font-family:system-ui,sans-serif;text-align:center;padding:24px}.box{max-width:340px}a{display:inline-block;margin-top:18px;background:#9ad6c9;color:#05302a;font-weight:800;padding:14px 26px;border-radius:999px;text-decoration:none}small{display:block;margin-top:14px;color:#8fb3a8;line-height:1.5}</style></head><body><div class="box"><h1>Ты вошёл!</h1><p>Возвращаем тебя в приложение…</p><a href="${deepLink}">Открыть приложение</a><small>Если приложение не открылось само — нажми кнопку выше. Всё равно не работает? Играй прямо здесь в браузере: вход уже выполнен. В приложении после возврата нажми вход ещё раз.</small></div></body></html>`;
+  const code = /^\d{6}$/.test(String(url.searchParams.get("code") || "")) ? String(url.searchParams.get("code")) : "";
+  const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="1;url=${deepLink}"><title>Слоты 67 — возврат в приложение</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1512;color:#e6f2ee;font-family:system-ui,sans-serif;text-align:center;padding:24px}.box{max-width:340px}a{display:inline-block;margin-top:18px;background:#9ad6c9;color:#05302a;font-weight:800;padding:14px 26px;border-radius:999px;text-decoration:none}small{display:block;margin-top:14px;color:#8fb3a8;line-height:1.5}</style></head><body><div class="box"><h1>Ты вошёл!</h1><p>Возвращаем тебя в приложение…</p><a href="${deepLink}">Открыть приложение</a>${code ? `<div style="margin-top:20px;font-size:15px;color:#8fb3a8">Или открой приложение и введи этот код на экране входа:</div><div style="margin-top:8px;font-size:44px;font-weight:900;letter-spacing:.18em;color:#9ad6c9">${code}</div>` : ""}<small>Если кнопка не открыла приложение — введи код выше на экране входа в приложении. В браузере ты в любом случае уже авторизован и можешь играть здесь.</small></div></body></html>`;
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
@@ -1937,6 +1942,30 @@ async function handleAuthReturn(env, request) {
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; navigate-to *; base-uri 'none'",
     },
   });
+}
+
+async function handleAuthExchangeCode(env, request) {
+  const body = await readJson(request);
+  const code = String(body.code || "").trim();
+  if (!/^\d{6}$/.test(code)) throw new HttpError("Код — 6 цифр с страницы возврата", 400);
+  const codeHash = await sha256Hex(code);
+  const row = await q.one(
+    env.DB,
+    "DELETE FROM auth_tickets WHERE code_hash = ? AND expires_at >= ? RETURNING user_id, expires_at",
+    codeHash,
+    nowSec()
+  );
+  if (!row) throw new HttpError("Код не найден или истёк — войди через браузер ещё раз", 400);
+  const user = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", row.user_id);
+  if (!user) throw new HttpError("Пользователь не найден", 400);
+  await q.run(env.DB, "DELETE FROM auth_tickets WHERE expires_at < ?", nowSec());
+  const session = await makeSession(env, user.id);
+  const response = json(await statePayload(env, user));
+  response.headers.append(
+    "Set-Cookie",
+    cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" })
+  );
+  return response;
 }
 
 async function handleAuthExchange(env, request) {
@@ -2014,7 +2043,8 @@ async function ensureSchema(env) {
     "ALTER TABLE users ADD COLUMN demo_mode INTEGER DEFAULT 0",
     "ALTER TABLE wallets ADD COLUMN demo_chips INTEGER DEFAULT 0",
     "ALTER TABLE rounds ADD COLUMN demo INTEGER DEFAULT 0",
-    "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, code_hash TEXT DEFAULT '')",
+    "ALTER TABLE auth_tickets ADD COLUMN code_hash TEXT DEFAULT ''",
     "CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at)",
   ];
   let criticalOk = true;
@@ -2046,6 +2076,11 @@ async function route(request, env) {
     headers.append("Set-Cookie", clearCookie("mc_state", "/auth", url.protocol === "https:"));
     headers.append("Set-Cookie", clearCookie("mc_app", "/auth", url.protocol === "https:"));
     return new Response(callbackResponse.body, { status: callbackResponse.status, headers });
+  }
+  if (path === "/api/auth/exchange-code") {
+    if (!sameOrigin(request)) return json({ error: "Запрос с чужого источника" }, 403);
+    await enforceRate(env, `auth-code:${clientIp(request)}`, 10);
+    return handleAuthExchangeCode(env, request);
   }
   if (path === "/api/auth/exchange") {
     await enforceRate(env, `auth-exchange:${clientIp(request)}`, 30);

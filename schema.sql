@@ -144,6 +144,7 @@ CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen DESC);
 CREATE TABLE IF NOT EXISTS auth_tickets (
   hash TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  code_hash TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at);
