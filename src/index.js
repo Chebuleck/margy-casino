@@ -729,8 +729,8 @@ async function statePayload(env, user, extra = {}) {
     (await q.all(
       env.DB,
       "SELECT r.id, r.game, r.bet, r.payout, r.multiplier, r.demo, r.created_at, u.id AS user_id, u.margy_uid, u.mock, u.nickname, u.handle, u.avatar " +
-        "FROM rounds r JOIN users u ON u.id = r.user_id WHERE r.status = 'settled' ORDER BY r.settled_at DESC, r.rowid DESC LIMIT 12"
-    )).results || [];
+        "FROM rounds r JOIN users u ON u.id = r.user_id WHERE r.status = 'settled' AND (r.demo = 0 OR r.demo IS NULL) AND r.created_at >= ? ORDER BY r.settled_at DESC, r.rowid DESC LIMIT 12"
+    ), nowSec() - 300).results || [];
   const recentRounds = recentRows.map((row) => ({
     id: row.id,
     game: row.game,

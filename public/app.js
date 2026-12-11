@@ -239,7 +239,10 @@ function syncPrefSwitches() {
 function renderFeed() {
   const box = $("#feed-list");
   if (!box || !S.data) return;
-  const rows = Array.isArray(S.data.recentRounds) ? S.data.recentRounds : [];
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rows = (Array.isArray(S.data.recentRounds) ? S.data.recentRounds : []).filter(
+    (r) => !r.demo && nowSec - r.createdAt <= 300
+  );
   if (!rows.length) {
     box.innerHTML = `<div class="empty"><svg><use href="#i-slots"/></svg><p>Пока никто не сыграл. Будь первым!</p></div>`;
     return;
@@ -258,7 +261,10 @@ function renderFeed() {
 function renderRouletteRecent() {
   const box = $("#ro-recent");
   if (!box || !S.data) return;
-  const rows = (Array.isArray(S.data.recentRounds) ? S.data.recentRounds : []).filter((r) => r.game === "roulette").slice(0, 6);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rows = (Array.isArray(S.data.recentRounds) ? S.data.recentRounds : []).filter(
+    (r) => r.game === "roulette" && !r.demo && nowSec - r.createdAt <= 300
+  ).slice(0, 6);
   box.innerHTML = rows.length
     ? `<div class="ro-recent-title">Недавние ставки игроков</div>` + rows.map((r) => `<span class="ro-recent-chip">${escapeHtml(r.nickname || r.handle || "?")} · ${fmt(r.bet)} → <b>${fmt(r.payout)}</b>${r.demo ? " · демо" : ""}</span>`).join("")
     : "";
@@ -2581,6 +2587,11 @@ $("#admin-promo-create").addEventListener("click", async () => {
     toast(error.message);
   }
 });
+setInterval(() => {
+  if (document.visibilityState !== "visible") return;
+  if (S.tab === "games") renderFeed();
+  if (S.game === "roulette") renderRouletteRecent();
+}, 30000);
 $("#demo-toggle").addEventListener("click", async (event) => {
   const btn = event.currentTarget;
   btn.disabled = true;
