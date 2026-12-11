@@ -57,12 +57,14 @@ async function api(path, body, method = "GET") {
   const storedToken = localStorage.getItem("sloty67_token");
   if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
   try {
+    const requestSignal =
+      typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined;
     response = await fetch(path, {
       method: body === undefined ? method : "POST",
       credentials: "same-origin",
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
+      signal: requestSignal,
     });
   } catch {
     throw new ApiError("Нет соединения с сервером", 0);
@@ -2445,10 +2447,13 @@ async function verifyRound(round) {
 }
 
 async function init() {
+  setTimeout(() => {
+    if (!$("#boot").hidden && $("#login").hidden && $("#app").hidden) showLogin();
+  }, 6000);
   const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
   const authToken = hashParams.get("auth");
   if (authToken) {
-    localStorage.setItem("sloty67_token", authToken);
+    try { localStorage.setItem("sloty67_token", authToken); } catch {}
     history.replaceState(null, "", location.pathname + location.search);
   }
   const errorParam = new URLSearchParams(location.search).get("error");
@@ -2461,7 +2466,9 @@ async function init() {
     history.replaceState(null, "", location.pathname);
   }
   try {
-    const health = await fetch("/api/health").then((r) => r.json());
+    const healthSignal =
+      typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
+    const health = await fetch("/api/health", { signal: healthSignal }).then((r) => r.json());
     $("#mock-box").hidden = !health.mock;
   } catch {}
   try {
@@ -2470,7 +2477,8 @@ async function init() {
     showApp();
     setTab("games");
   } catch (error) {
-    if (error.status !== 401) toast(error.message);
+    if (error.status !== 401) toast(error.message || "Не удалось загрузиться");
+    showLogin();
   }
 }
 
