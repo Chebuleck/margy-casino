@@ -450,3 +450,88 @@ test("bearer session token authenticates without cookies", async () => {
   assert.equal(payload.user.handle, state.data.user.handle);
   close();
 });
+
+test("blackjack double stakes twice and settles exactly", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "dbl-dep" });
+  const started = await alice.post("/api/games/blackjack/start", { bet: 10, idem: "dbl-1" });
+  assert.equal(started.status, 200);
+  const round0 = started.data.round;
+  if (round0.status === "running") {
+    const doubled = await alice.post("/api/games/blackjack/double", { id: round0.id });
+    assert.equal(doubled.status, 200);
+    const settled = doubled.data.round;
+    assert.equal(settled.status, "settled");
+    assert.equal(settled.bet, 20);
+    assert.ok([0, 20, 40].includes(settled.payout));
+    assert.equal(doubled.data.chips, 1000 - 20 + settled.payout);
+    const again = await alice.post("/api/games/blackjack/double", { id: round0.id });
+    assert.equal(again.status, 409);
+  } else {
+    assert.equal(started.data.chips, 1000 - 10 + round0.payout);
+  }
+  close();
+});
+
+test("crash auto-cashout settles at target before bust", async () => {
+  const { alice, sqlite, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "ac-dep" });
+  const started = await alice.post("/api/games/crash/start", { bet: 10, autoCashout: 1.5, idem: "ac-1" });
+  assert.equal(started.status, 200);
+  const round0 = started.data.round;
+  if (round0.status === "running") {
+    const startAt = Date.now() - 2600;
+    sqlite
+      .prepare("UPDATE rounds SET result_json = ?, state_json = ? WHERE id = ?")
+      .run(JSON.stringify({ crashPoint: 5 }), JSON.stringify({ startAt, autoTarget: 1.5 }), round0.id);
+    const status = await alice.get(`/api/games/crash/status?id=${round0.id}`);
+    assert.equal(status.status, 200);
+    assert.equal(status.data.alive, false);
+    assert.equal(status.data.round.status, "settled");
+    assert.equal(status.data.round.payout, 15);
+    assert.equal(status.data.round.result.auto, true);
+  }
+  close();
+});
+
+test("promo codes: chips type withdrawable, bonus type wagered first", async () => {
+  const { env, alice, close } = await setup({ ADMIN_UIDS: "mock:boss" });
+  const boss = new Client(undefined, env);
+  await boss.get("/api/mock/login?user=boss");
+  const createdChips = await boss.post("/api/admin/action", { action: "promo-create", type: "chips", amount: 250, maxUses: 1, expiresDays: 1 });
+  assert.equal(createdChips.status, 200);
+  assert.match(createdChips.data.code, /^[A-Z2-9]{8}$/);
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "pr-dep" });
+  const redeemed = await alice.post("/api/wallet/promo", { code: createdChips.data.code });
+  assert.equal(redeemed.status, 200);
+  assert.equal(redeemed.data.chips, 1250);
+  const replay = await alice.post("/api/wallet/promo", { code: createdChips.data.code });
+  assert.equal(replay.status, 400);
+  const createdBonus = await boss.post("/api/admin/action", { action: "promo-create", type: "bonus", amount: 100, maxUses: 1, expiresDays: 1 });
+  const bonusRedeemed = await alice.post("/api/wallet/promo", { code: createdBonus.data.code });
+  assert.equal(bonusRedeemed.data.bonusChips, 100);
+  assert.equal(bonusRedeemed.data.chips, 1250);
+  const tooMuch = await alice.post("/api/wallet/withdraw", { amount: 1300, idem: "pr-wd-big" });
+  assert.equal(tooMuch.status, 400);
+  const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "pr-flip" });
+  assert.equal(flip.status, 200);
+  const payout = flip.data.round.payout;
+  const bonusCredit = Math.min(10, payout);
+  assert.equal(flip.data.bonusChips, 100 - 10 + bonusCredit);
+  assert.equal(flip.data.chips, 1250 + (payout - bonusCredit));
+  close();
+});
+
+test("public player profile exposes stats without balances", async () => {
+  const { alice, bob, close } = await setup();
+  const bobState = await bob.get("/api/state");
+  const profile = await alice.get(`/api/players/${bobState.data.user.id}`);
+  assert.equal(profile.status, 200);
+  assert.equal(profile.data.profile.handle, "bob");
+  assert.equal(profile.data.profile.chips, undefined);
+  assert.equal(profile.data.profile.coins, undefined);
+  assert.equal(typeof profile.data.profile.stats.rounds, "number");
+  const missing = await alice.get("/api/players/nope");
+  assert.equal(missing.status, 404);
+  close();
+});

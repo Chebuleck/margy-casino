@@ -36,6 +36,37 @@
   <div class="boot-bar"><i></i></div>
 </div>
 
+
+<div id="welcome" class="welcome-overlay" hidden>
+  <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="welcome-logo"><svg viewBox="0 0 96 64" aria-hidden="true"><path d="M22 50a13 13 0 0 1-2-25.8A19 19 0 0 1 55 17a15 15 0 0 1 19 14.4A11 11 0 0 1 72 50H22z" fill="currentColor"/><rect x="35" y="26" width="5" height="12" rx="2.5" fill="#0a1512"/><rect x="47" y="26" width="5" height="12" rx="2.5" fill="#0a1512"/></svg></div>
+    <h2 id="welcome-title">Добро пожаловать в Слоты 67</h2>
+    <p class="welcome-sub">Казино на фишках, где 1 фишка = 1 коин Margy ID. Вход — через Margy ID, коины остаются в твоём кошельке.</p>
+    <div class="welcome-games">
+      <div><svg><use href="#i-crash"/></svg><span>Crash</span></div>
+      <div><svg><use href="#i-dice"/></svg><span>Dice</span></div>
+      <div><svg><use href="#i-bomb"/></svg><span>Mines</span></div>
+      <div><svg><use href="#i-slots"/></svg><span>Slots</span></div>
+      <div><svg><use href="#i-roulette"/></svg><span>Roulette</span></div>
+      <div><svg><use href="#i-cards"/></svg><span>Blackjack</span></div>
+      <div><svg><use href="#i-coin"/></svg><span>CoinFlip</span></div>
+      <div><svg><use href="#i-hilo"/></svg><span>Hi-Lo</span></div>
+    </div>
+    <ul class="welcome-feats">
+      <li><b>Демо-режим</b> — кнопка «Демо» вверху: игра на бесплатные фишки, настоящие коины не трогаются;</li>
+      <li><b>Честная игра</b> — каждый раунд проверяем по хешу во вкладке «Честная игра»;</li>
+      <li><b>Рейтинг дня и лента игр</b> — видно, кто играет сейчас; тап по игроку открывает его профиль и статистику;</li>
+      <li><b>Комиссия на вывод</b> случайно меняется каждый час (2–10%) и фиксируется в заявке.</li>
+    </ul>
+    <details class="welcome-agreement">
+      <summary>Пользовательское соглашение (полный текст)</summary>
+      <div id="welcome-agreement"></div>
+    </details>
+    <button class="btn btn-primary btn-lg" id="welcome-accept">Продолжить</button>
+    <p class="sheet-note">Нажимая «Продолжить», ты подтверждаешь, что тебе есть 18 лет и ты принимаешь условия соглашения выше.</p>
+  </div>
+</div>
+
 <div id="toast" class="toast" aria-live="polite"></div>
 
 <section id="login" class="login" hidden>
@@ -87,6 +118,8 @@
       <div class="daily-card" id="daily-card"></div>
       <h2 class="section-title">Рейтинг дня</h2>
       <div class="leaderboard-card" id="leaderboard-card"></div>
+      <h2 class="section-title">Сейчас играют</h2>
+      <div class="list" id="feed-list"></div>
     </section>
 
     <section class="tab" id="tab-wallet" hidden>
@@ -106,6 +139,13 @@
       <div class="action-row">
         <button class="btn btn-primary" id="open-deposit">Пополнить</button>
         <button class="btn btn-outline" id="open-withdraw">Вывести</button>
+      </div>
+      <div id="promo-form" class="mt14">
+        <div class="textfield">
+          <input class="input" id="promo-code" type="text" maxlength="32" autocomplete="off" placeholder=" " style="text-transform:uppercase">
+          <label for="promo-code">Промокод</label>
+        </div>
+        <button class="btn btn-tonal btn-sm mt8" id="promo-use">Активировать</button>
       </div>
       <div id="demo-note" class="queue-box demo-note" hidden>
         <div><b>Демо-режим включён.</b> Фишки бесплатные — пополнение и вывод недоступны, настоящие коины не трогаются.</div>
@@ -158,6 +198,19 @@
           <span class="menu-main"><b>Честная игра</b><small>Seed, хеши и проверка раундов</small></span>
           <span class="menu-arrow">›</span>
         </button>
+        <button class="menu-item" id="open-agreement">
+          <span class="menu-icon"><svg><use href="#i-history"/></svg></span>
+          <span class="menu-main"><b>Соглашение</b><small>Правила сервиса и ответы за «18+»</small></span>
+          <span class="menu-arrow">›</span>
+        </button>
+        <button class="menu-item" id="pref-sound" role="switch" aria-checked="true">
+          <span class="menu-main"><b>Звуки выигрыша</b></span>
+          <span class="switch"><i></i></span>
+        </button>
+        <button class="menu-item" id="pref-vibe" role="switch" aria-checked="true">
+          <span class="menu-main"><b>Вибрация</b></span>
+          <span class="switch"><i></i></span>
+        </button>
       </div>
       <h2 class="section-title">Ответственная игра</h2>
       <div class="fair-card">
@@ -188,6 +241,19 @@
       <div class="list" id="admin-users" style="margin-top:10px"></div>
       <h2 class="section-title">Депозиты</h2>
       <div class="list" id="admin-deposits"></div>
+      <h2 class="section-title">Промокоды</h2>
+      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <select class="input" id="admin-promo-type" aria-label="Тип промокода" style="min-width:150px">
+          <option value="chips">Фишки (можно вывести)</option>
+          <option value="bonus">Бонус (только играть)</option>
+        </select>
+        <input class="input" id="admin-promo-amount" type="number" inputmode="numeric" placeholder="Сумма" aria-label="Сумма" style="width:110px">
+        <input class="input" id="admin-promo-uses" type="number" inputmode="numeric" placeholder="Использований" aria-label="Использований" style="width:140px">
+        <input class="input" id="admin-promo-days" type="number" inputmode="numeric" placeholder="Дней" aria-label="Срок в днях" style="width:90px">
+        <button class="btn btn-primary btn-sm" id="admin-promo-create">Создать</button>
+      </div>
+      <div id="admin-promo-result" class="promo-created" hidden></div>
+      <div class="list" id="admin-promos"></div>
       <h2 class="section-title">Заявки на вывод</h2>
       <div class="list" id="admin-withdrawals"></div>
       <h2 class="section-title">Последние раунды</h2>

@@ -81,6 +81,215 @@ async function api(path, body, method = "GET") {
   return data;
 }
 
+
+const prefs = (() => {
+  try {
+    return Object.assign({ sound: true, vibe: true }, JSON.parse(localStorage.getItem("sloty67_prefs") || "{}"));
+  } catch {
+    return { sound: true, vibe: true };
+  }
+})();
+function savePrefs() {
+  try { localStorage.setItem("sloty67_prefs", JSON.stringify(prefs)); } catch {}
+}
+let audioCtx = null;
+function tone(freq, dur = 0.12, delay = 0, type = "sine", vol = 0.08) {
+  if (!prefs.sound) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.03);
+  } catch {}
+}
+function sfx(kind) {
+  if (kind === "win") { tone(660, 0.12, 0); tone(880, 0.16, 0.09); }
+  else if (kind === "cashout") { tone(880, 0.1, 0); tone(1175, 0.1, 0.08); tone(1568, 0.18, 0.16); }
+  else if (kind === "lose") { tone(220, 0.18, 0, "sawtooth", 0.05); }
+  else tone(440, 0.08, 0);
+}
+function buzz(pattern) {
+  if (prefs.vibe && navigator.vibrate) navigator.vibrate(pattern);
+}
+function saveLast(game, obj) {
+  try { localStorage.setItem("sloty67_last_" + game, JSON.stringify(obj)); } catch {}
+}
+function loadLast(game) {
+  try { return JSON.parse(localStorage.getItem("sloty67_last_" + game) || "null"); } catch { return null; }
+}
+function rebetBtn(game) {
+  return loadLast(game) ? `<button class="btn btn-outline btn-sm" data-rebet="${game}" type="button">Повторить ставку</button>` : "";
+}
+function shareBtnHtml(title, amount, sub) {
+  return `<button class="btn btn-tonal btn-sm share-btn" data-share="1" data-title="${escapeAttr(title)}" data-amount="${escapeAttr(amount)}" data-sub="${escapeAttr(sub)}" type="button">Поделиться</button>`;
+}
+async function shareWin(title, amount, sub) {
+  const c = document.createElement("canvas");
+  c.width = 1080;
+  c.height = 1080;
+  const x = c.getContext("2d");
+  const grad = x.createLinearGradient(0, 0, 1080, 1080);
+  grad.addColorStop(0, "#1e5c50");
+  grad.addColorStop(1, "#0a1512");
+  x.fillStyle = grad;
+  x.fillRect(0, 0, 1080, 1080);
+  x.textAlign = "center";
+  x.fillStyle = "#9ad6c9";
+  x.font = "800 54px system-ui, sans-serif";
+  x.fillText("СЛОТЫ 67", 540, 170);
+  x.fillStyle = "#e6f2ee";
+  x.font = "900 64px system-ui, sans-serif";
+  x.fillText(String(title || "").toUpperCase().slice(0, 24), 540, 300);
+  x.fillStyle = "#ffd84d";
+  x.font = "900 185px system-ui, sans-serif";
+  x.fillText(String(amount || ""), 540, 575);
+  x.fillStyle = "#b9cfc9";
+  x.font = "600 52px system-ui, sans-serif";
+  const words = String(sub || "").split(" ");
+  const lines = [];
+  let line = "";
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (x.measureText(test).width > 900 && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  lines.slice(0, 3).forEach((l, i) => x.fillText(l, 540, 700 + i * 68));
+  x.fillStyle = "#8fb3a8";
+  x.font = "600 40px system-ui, sans-serif";
+  x.fillText("casino.sloty67.workers.dev", 540, 1010);
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  if (!blob) return;
+  const file = new File([blob], "sloty67-win.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Слоты 67" }); } catch {}
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "sloty67-win.png";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function applyRebet(game) {
+  const last = loadLast(game);
+  if (!last) return;
+  if (game === "dice") Object.assign(S.dice, { bet: last.bet, target: last.target, direction: last.direction });
+  else if (game === "slots") S.slots.bet = last.bet;
+  else if (game === "coinflip") Object.assign(S.coin, { bet: last.bet, choice: last.choice });
+  else if (game === "hilo") S.hilo.bet = last.bet;
+  else if (game === "blackjack") S.bj.bet = last.bet;
+  else if (game === "mines") Object.assign(S.mines, { bet: last.bet, mines: last.mines });
+  else if (game === "roulette") S.roulette.bets = JSON.parse(JSON.stringify(last.bets || []));
+  else if (game === "crash") S.crash.bet = last.bet;
+  renderGame();
+  toast("Ставка повторена — жми кнопку игры");
+}
+async function openPlayerProfile(id) {
+  try {
+    const data = await api(`/api/players/${encodeURIComponent(id)}`);
+    const p = data.profile;
+    const badgesChips = (p.badges || [])
+      .map((b) => {
+        const img = b.image ? badgeImage(b.image) : "";
+        const bg = /^[0-9a-fA-F]{6}$/.test(String(b.colour || "").replace(/^#/, "")) ? `#${String(b.colour).replace(/^#/, "")}` : "";
+        const title = escapeHtml(b.title || b.id || "");
+        return `<span class="profile-badge-chip" title="${escapeAttr(b.title || b.id || "")}"><span class="profile-badge-icon"${bg ? ` style="--badge-color:${bg}"` : ""}><i></i>${img ? `<img src="${escapeAttr(img)}" alt="" loading="lazy">` : ""}</span><span class="profile-badge-name">${title}</span></span>`;
+      })
+      .join("");
+    const frameImg = p.frame && p.frame.image ? badgeImage(p.frame.image) : "";
+    openSheet(p.nickname || p.handle || "Игрок", `
+      <div class="player-head">
+        <div class="avatar-wrap">
+          <div class="avatar avatar-lg">${p.avatar && /^https?:\/\//.test(p.avatar) ? `<img src="${escapeAttr(p.avatar)}" alt="">` : `<svg><use href="#i-user"/></svg>`}</div>
+          ${frameImg ? `<img class="avatar-frame-img" src="${escapeAttr(frameImg)}" alt="">` : ""}
+        </div>
+        <div>
+          <div class="player-name${p.admin ? " grad-name" : ""}">${escapeHtml(p.nickname || p.handle || "Игрок")}</div>
+          <div class="profile-handle">@${escapeHtml(p.handle || "")}</div>
+          ${p.admin ? `<button class="creator-crown" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}
+        </div>
+      </div>
+      ${badgesChips ? `<div class="profile-badges mt14">${badgesChips}</div>` : ""}
+      <div class="stat-grid mt14">
+        <div class="stat"><div class="k">Оборот всего</div><div class="v">${fmt(p.stats.wagered)} M</div></div>
+        <div class="stat"><div class="k">Выиграно</div><div class="v">${fmt(p.stats.won)}</div></div>
+        <div class="stat"><div class="k">Проиграно</div><div class="v">${fmt(p.stats.lost)}</div></div>
+        <div class="stat"><div class="k">Раундов</div><div class="v">${fmt(p.stats.rounds)}</div></div>
+        <div class="stat"><div class="k">Место сегодня</div><div class="v">${p.stats.rankToday || "—"}</div></div>
+        <div class="stat"><div class="k">В игре с</div><div class="v">${p.joinedAt ? new Date(p.joinedAt * 1000).toLocaleDateString("ru-RU") : "—"}</div></div>
+      </div>`);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+function syncPrefSwitches() {
+  const soundBtn = $("#pref-sound");
+  const vibeBtn = $("#pref-vibe");
+  if (soundBtn) soundBtn.setAttribute("aria-checked", prefs.sound ? "true" : "false");
+  if (vibeBtn) vibeBtn.setAttribute("aria-checked", prefs.vibe ? "true" : "false");
+}
+function renderFeed() {
+  const box = $("#feed-list");
+  if (!box || !S.data) return;
+  const rows = Array.isArray(S.data.recentRounds) ? S.data.recentRounds : [];
+  if (!rows.length) {
+    box.innerHTML = `<div class="empty"><svg><use href="#i-slots"/></svg><p>Пока никто не сыграл. Будь первым!</p></div>`;
+    return;
+  }
+  box.innerHTML = rows
+    .map((r) => {
+      const win = (r.payout || 0) > r.bet;
+      const ava = /^https?:\/\//.test(r.avatar || "")
+        ? `<img src="${escapeAttr(r.avatar)}" alt="" loading="lazy">`
+        : `<svg><use href="#i-user"/></svg>`;
+      return `<button type="button" class="li-item feed-row" data-player="${escapeAttr(r.userId || "")}"><span class="li-ava">${ava}</span><span class="li-main"><b class="${r.admin ? "grad-name" : ""}">${escapeHtml(r.nickname || r.handle || "Игрок")}</b><small>${escapeHtml(gameName(r.game))} · ставка ${fmt(r.bet)}${r.demo ? " · демо" : ""}</small></span><b class="lb-won ${win ? "" : "muted"}">${win ? "+" + fmt(r.payout) : fmt(r.payout || 0)}</b></button>`;
+    })
+    .join("");
+  $$(".feed-row img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
+}
+function renderRouletteRecent() {
+  const box = $("#ro-recent");
+  if (!box || !S.data) return;
+  const rows = (Array.isArray(S.data.recentRounds) ? S.data.recentRounds : []).filter((r) => r.game === "roulette").slice(0, 6);
+  box.innerHTML = rows.length
+    ? `<div class="ro-recent-title">Недавние ставки игроков</div>` + rows.map((r) => `<span class="ro-recent-chip">${escapeHtml(r.nickname || r.handle || "?")} · ${fmt(r.bet)} → <b>${fmt(r.payout)}</b>${r.demo ? " · демо" : ""}</span>`).join("")
+    : "";
+}
+const AGREEMENT_HTML = [
+  ["1. Общие положения", "Сервис «Слоты 67» — развлекательные игры на виртуальные фишки, обмениваемые на коины Margy ID по курсу 1:1 при пополнении и выводе. Сервис предоставляется как есть (as is). Администрация вправе изменять правила, игры и лимиты без предварительного уведомления."],
+  ["2. Возраст", "Сервис предназначен только для лиц старше 18 лет. Нажимая «Продолжить», ты подтверждаешь, что тебе есть 18 лет. Если нет — немедленно покинь сервис."],
+  ["3. Добровольность и риски", "Пополняя баланс, ты действуешь добровольно и понимаешь, что можешь проиграть все внесённые средства. Выигрыш не гарантируется: математика игр даёт казино преимущество (edge) от 2% до 5% в зависимости от игры, а комиссия на вывод случайно меняется каждый час в диапазоне 2–10% и фиксируется при создании заявки."],
+  ["4. Возвраты", "Возвраты пополнений не производятся: внесённые коины обмениваются на фишки и участвуют в игре. Исключение — только технические ошибки сервиса, исправляемые по решению администрации после сверки журналов раундов. Промокоды и бонусы денежной ценности не имеют и возврату не подлежат."],
+  ["5. Демо-режим", "В демо-режиме игра ведётся на бесплатные фишки, которые нельзя вывести, передать или обменять на коины. Выигрыши в демо-режиме не имеют ценности."],
+  ["6. Бонусы и промокоды", "Бонусные фишки нельзя вывести напрямую: они тратятся на ставки в первую очередь, а выигрыш сначала восстанавливает бонусную часть ставки, остаток зачисляется обычными фишками. Промокоды активируются однократно в пределах лимита использований и срока действия."],
+  ["7. Ответственность пользователя", "Ты несёшь полную ответственность за свои действия в сервисе, сохранность аккаунта Margy ID и соблюдение правил. Администрация не отвечает за убытки от игры, потерю доступа к аккаунту Margy ID, технические сбои внешних сервисов (Margy ID, хостинг, социальные сервисы) и действия третьих лиц."],
+  ["8. Честная игра и споры", "Исходы определяются provably fair схемой: хеш серверного сида фиксируется до раскрытия результата, проверка каждого раунда доступна во вкладке «Честная игра». Спорные ситуации решаются сверкой журнала раундов; решение администрации по техническим ошибкам окончательно."],
+  ["9. Запреты", "Запрещены мультиаккаунты и автоматизация для злоупотребления бонусами и промокодами, попытки обойти лимиты, очередь выплат или меры ответственной игры. При нарушении администрация вправе аннулировать бонусы и ограничить доступ."],
+  ["10. Ответственная игра", "Играй ответственно: устанавливай личные лимиты, делай паузы, используй самоисключение в профиле. Если игра перестала быть развлечением — остановись и обратись за помощью к специалистам."],
+  ["11. Данные", "Мы обрабатываем публичный профиль Margy ID (ник, аватар, значки), статистику игр и технические данные сессий. Публичная статистика отображается в рейтинге и ленте игр. Данные не продаются третьим лицам."],
+  ["12. Согласие", "Нажимая «Продолжить» на приветственном экране, ты полностью принимаешь настоящее соглашение. Если ты не согласен с условиями — не используй сервис."],
+].map(([t, b]) => `<h4>${t}</h4><p>${b}</p>`).join("");
+function maybeShowWelcome() {
+  try {
+    if (localStorage.getItem("sloty67_welcomed_v1")) return;
+  } catch { return; }
+  const box = $("#welcome");
+  if (!box) return;
+  const agr = $("#welcome-agreement");
+  if (agr && !agr.innerHTML) agr.innerHTML = AGREEMENT_HTML;
+  box.hidden = false;
+  const btn = $("#welcome-accept");
+  if (btn) btn.focus({ preventScroll: true });
+}
+
 function toast(text) {
   const box = $("#toast");
   box.textContent = text;
@@ -100,6 +309,7 @@ function showApp() {
   hideBoot();
   $("#login").hidden = true;
   $("#app").hidden = false;
+  maybeShowWelcome();
 }
 
 function scheduleFeeRefresh() {
@@ -138,9 +348,20 @@ function apply(data) {
   if (heroDep) heroDep.disabled = !!(S.data && S.data.demoMode);
   const gameDemoBadge = $("#game-demo-badge");
   if (gameDemoBadge) gameDemoBadge.hidden = !(S.data && S.data.demoMode);
+  const settledRound = data.round;
+  if (settledRound && settledRound.settledAt && settledRound.id !== S.lastSettledId) {
+    S.lastSettledId = settledRound.id;
+    const payout = Number(settledRound.payout || 0);
+    const bet = Number(settledRound.bet || 0);
+    if (payout > bet) { sfx(settledRound.game === "crash" || settledRound.game === "mines" ? "cashout" : "win"); buzz([40, 60, 40]); }
+    else if (payout < bet) { sfx("lose"); buzz(60); }
+    else sfx("push");
+  }
   renderGameGrid();
   renderDaily();
   renderLeaderboard();
+  renderFeed();
+  if (S.game === "roulette") renderRouletteRecent();
   const pauseBanner = $("#pause-banner");
   if (pauseBanner && S.data.config) {
     pauseBanner.hidden = !S.data.config.paused;
@@ -204,7 +425,7 @@ function renderLeaderboard() {
         const ava = /^https?:\/\//.test(row.avatar || "")
           ? `<img src="${escapeAttr(row.avatar)}" alt="" loading="lazy">`
           : `<svg><use href="#i-user"/></svg>`;
-        return `<div class="lb-row${row.me ? " me" : ""}"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name${row.admin ? " grad-name" : ""}">${name}<small>${fmt(row.wagered)} M оборота</small></span>${row.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<b class="lb-won">+${fmt(row.won)}</b></div>`;
+        return `<div class="lb-row${row.me ? " me" : ""}" data-player="${escapeAttr(row.id || "")}" role="button" tabindex="0"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name${row.admin ? " grad-name" : ""}">${name}<small>${fmt(row.wagered)} M оборота</small></span>${row.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<b class="lb-won">+${fmt(row.won)}</b></div>`;
       })
       .join("") + mine;
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
@@ -308,6 +529,17 @@ function renderAdmin(admin) {
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;
+  const promoBox = $("#admin-promos");
+  if (promoBox) {
+    promoBox.innerHTML = (admin.promos || []).length
+      ? admin.promos
+          .map(
+            (pr) =>
+              `<div class="li-item"><span class="li-main"><b>${pr.type === "bonus" ? "Бонус" : "Фишки"} · ${fmt(pr.amount)} M</b><small>использовано ${fmt(pr.used_count)}/${fmt(pr.max_uses)} · до ${new Date(pr.expires_at * 1000).toLocaleDateString("ru-RU")}${pr.active ? "" : " · выключен"}</small></span>${pr.active ? `<span class="admin-btns"><button class="btn btn-outline btn-sm" data-admin-action="promo-disable" data-promo="${escapeAttr(pr.id)}">Выключить</button></span>` : ""}</div>`
+          )
+          .join("")
+      : `<div class="empty">Промокодов пока нет.</div>`;
+  }
   const depBox = $("#admin-deposits");
   if (depBox) {
     depBox.innerHTML = admin.deposits.length
@@ -386,6 +618,7 @@ async function adminAction(action, dataset, btnEl) {
   if (dataset.days !== undefined) body.days = Number(dataset.days);
   if (dataset.wid) body.withdrawalId = dataset.wid;
   if (dataset.dep) body.depositId = dataset.dep;
+  if (dataset.promo) body.promoId = dataset.promo;
   if (btnEl) btnEl.disabled = true;
   try {
     await api("/api/admin/action", body);
@@ -529,7 +762,8 @@ function renderDice() {
         <div class="stat"><div class="k">Выплата</div><div class="v" id="dice-payout"></div></div>
       </div>
     </div>
-    <button class="btn btn-primary btn-lg" id="dice-roll">Бросить</button>`;
+    <button class="btn btn-primary btn-lg" id="dice-roll">Бросить</button>
+    ${rebetBtn("dice")}`;
 
   const input = $("#dice-bet", body);
   const clampBet = wireBetRow(body, "dice-bet", (v) => {
@@ -570,6 +804,7 @@ function renderDice() {
 
   $("#dice-roll", body).addEventListener("click", async () => {
     if (d.busy) return;
+    saveLast("dice", { bet: d.bet, target: d.target, direction: d.direction });
     d.busy = true;
     const button = $("#dice-roll", body);
     button.disabled = true;
@@ -598,7 +833,7 @@ function renderDice() {
       }
       const banner = $("#dice-banner", body);
       if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)} · ${Number(round.result.multiplier).toFixed(2)}x</div></div>`;
+        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)} · ${Number(round.result.multiplier).toFixed(2)}x</div>${shareBtnHtml("Dice", "+" + fmt(round.payout), `×${Number(round.result.multiplier).toFixed(2)} в dice`)}</div>`;
       } else {
         banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)}</div></div>`;
       }
@@ -631,7 +866,9 @@ function renderCrash() {
     <div class="panel">
       <div class="field"><span>Ставка</span></div>
       ${betRow("crash-bet", S.crash.bet || 20, cfg.minBet, cfg.maxBet)}
-      <button class="btn btn-primary btn-lg" id="crash-action">Запустить</button>
+      <div class="textfield mt14"><input class="input" id="crash-auto" type="number" step="0.1" min="1.01" max="1000" placeholder=" "><label for="crash-auto">Авто-кэшаут × (пусто — выкл)</label></div>
+      <button class="btn btn-primary btn-lg mt14" id="crash-action">Запустить</button>
+      ${rebetBtn("crash")}
     </div>
     <div id="crash-banner"></div>`;
   S.crash.bet = S.crash.bet || 20;
@@ -759,7 +996,7 @@ function startCrashUi() {
   const stage = $("#crash-stage");
   if (!stage) return;
   stage.classList.remove("crashed", "cashed");
-  $("#crash-status").textContent = "растёт";
+  $("#crash-status").textContent = S.crash.autoTarget ? `растёт · авто ×${Number(S.crash.autoTarget).toFixed(2)}` : "растёт";
   const action = $("#crash-action");
   action.textContent = "Забрать";
   action.classList.remove("btn-outline");
@@ -829,7 +1066,11 @@ async function startCrash() {
   const action = $("#crash-action");
   action.disabled = true;
   try {
-    const data = await api("/api/games/crash/start", { bet, idem: crypto.randomUUID() });
+    const autoRaw = $("#crash-auto")?.value || "";
+    const autoVal = autoRaw ? Number(autoRaw) : 0;
+    saveLast("crash", { bet });
+    const data = await api("/api/games/crash/start", { bet, idem: crypto.randomUUID(), ...(autoVal ? { autoCashout: autoVal } : {}) });
+    S.crash.autoTarget = data.round?.state?.autoTarget || 0;
     apply(data);
     const round = data.round;
     if (round.status === "settled") {
@@ -917,6 +1158,7 @@ function renderMines() {
         ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}" ${S.mines.round && S.mines.round.status === "running" ? "disabled" : ""}>${m}</button>`).join("")}
       </div>
       ${running ? "" : `<button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</button>`}
+      ${rebetBtn("mines")}
     </div>
     <div id="mines-area"></div>`;
 
@@ -935,6 +1177,7 @@ function renderMines() {
       S.mines.busy = true;
       startBtn.disabled = true;
       try {
+        saveLast("mines", { bet: S.mines.bet, mines: S.mines.mines });
         const data = await api("/api/games/mines/start", { bet: S.mines.bet, mines: S.mines.mines, idem: crypto.randomUUID() });
         S.mines.round = data.round;
         apply(data);
@@ -1104,7 +1347,7 @@ function bjBanner(round) {
   const win = (round.payout || 0) > round.bet;
   const title = win ? `+${fmt(round.payout)}` : titles[r.outcome] || "Пусто";
   const sub = `ты ${r.playerValue} · дилер ${r.dealerValue}${r.blackjack ? " · блэкджек платит 3:2" : ""}`;
-  return `<div class="result-banner ${win ? "win" : round.payout > 0 ? "" : "lose"}"><div class="rb-title">${escapeHtml(title)}</div><div class="rb-sub">${escapeHtml(sub)}</div></div>`;
+  return `<div class="result-banner ${win ? "win" : round.payout > 0 ? "" : "lose"}"><div class="rb-title">${escapeHtml(title)}</div><div class="rb-sub">${escapeHtml(sub)}</div>${win ? shareBtnHtml("Blackjack", "+" + fmt(round.payout), sub) : ""}</div>`;
 }
 
 function renderBlackjack() {
@@ -1138,19 +1381,23 @@ function renderBlackjack() {
       <div class="row mt14" style="gap:8px">
         <button class="btn btn-primary btn-lg" id="bj-start" ${running ? "disabled" : ""}>Раздать</button>
         <button class="btn btn-tonal btn-lg" id="bj-hit" ${running ? "" : "disabled"}>Ещё</button>
+        <button class="btn btn-tonal btn-lg" id="bj-double" ${running && playerCards.length === 2 ? "" : "disabled"}>Двойная</button>
         <button class="btn btn-outline btn-lg" id="bj-stand" ${running ? "" : "disabled"}>Хватит</button>
+        ${rebetBtn("blackjack")}
       </div>
       <p class="sheet-note">Блэкджек платит 3:2, дилер стоит на всех 17. Макс. выплата за раунд сейчас — ${fmt(cfg.maxWin)} M.</p>
     </div>`;
   wireBetRow(body, "bj-bet", (v) => (S.bj.bet = v));
   $("#bj-start", body).addEventListener("click", bjStart);
   $("#bj-hit", body).addEventListener("click", () => bjMove("hit"));
+  $("#bj-double", body).addEventListener("click", () => bjMove("double"));
   $("#bj-stand", body).addEventListener("click", () => bjMove("stand"));
 }
 
 async function bjStart() {
   if (S.bj.busy) return;
   S.bj.busy = true;
+  saveLast("blackjack", { bet: S.bj.bet });
   try {
     const data = await api("/api/games/blackjack/start", { bet: S.bj.bet, idem: crypto.randomUUID() });
     apply(data);
@@ -1198,6 +1445,7 @@ function renderCoinFlip() {
         <button data-choice="tails" class="${S.coin.choice === "tails" ? "on" : ""}">Решка</button>
       </div>
       <button class="btn btn-primary btn-lg mt14" id="coin-flip">Подбросить · ×1.96</button>
+      ${rebetBtn("coinflip")}
     </div>`;
   wireBetRow(body, "coin-bet", (v) => (S.coin.bet = v));
   $$("#coin-choice button", body).forEach((b) =>
@@ -1211,13 +1459,14 @@ function renderCoinFlip() {
 
 function coinBanner(round) {
   if (round.result.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">монетка угадана · ×${Number(round.result.multiplier).toFixed(2)}</div></div>`;
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">монетка угадана · ×${Number(round.result.multiplier).toFixed(2)}</div>${shareBtnHtml("CoinFlip", "+" + fmt(round.payout), "монетка угадана · ×" + Number(round.result.multiplier).toFixed(2))}</div>`;
   }
   return `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">выпало: ${round.result.side === "heads" ? "орёл" : "решка"}</div></div>`;
 }
 
 async function flipCoin() {
   if (S.coin.busy) return;
+  saveLast("coinflip", { bet: S.coin.bet, choice: S.coin.choice });
   S.coin.busy = true;
   const face = $("#coin-face");
   if (face) face.classList.add("flipping");
@@ -1262,7 +1511,7 @@ function renderHilo() {
       <div class="seg" id="hilo-guess">
         <button data-dir="lower">Ниже · ×${Number(round.state.multLower || 0).toFixed(2)}</button>
         <button data-dir="higher">Выше · ×${Number(round.state.multHigher || 0).toFixed(2)}</button>
-      </div>` : `<button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</button>`}
+      </div>` : `<button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</button> ${rebetBtn("hilo")}`}
       <p class="sheet-note">Равная карта — проигрыш. Выплата считается по точным шансам ×0.97.</p>
     </div>`;
   wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
@@ -1274,13 +1523,14 @@ function renderHilo() {
 function hiloBanner(round) {
   const r = round.result || {};
   if (r.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ×${Number(r.multiplier).toFixed(2)}</div></div>`;
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ×${Number(r.multiplier).toFixed(2)}</div>${shareBtnHtml("Hi-Lo", "+" + fmt(round.payout), `${r.baseCard.rank} → ${r.secondCard.rank} · ×${Number(r.multiplier).toFixed(2)}`)}</div>`;
   }
   return `<div class="result-banner lose"><div class="rb-title">${r.tie ? "Равная карта — мимо" : "Мимо"}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)}</div></div>`;
 }
 
 async function hiloStart() {
   if (S.hilo.busy) return;
+  saveLast("hilo", { bet: S.hilo.bet });
   S.hilo.busy = true;
   try {
     const data = await api("/api/games/hilo/start", { bet: S.hilo.bet, idem: crypto.randomUUID() });
@@ -1311,7 +1561,7 @@ async function hiloGuess(dir) {
 
 function slotsBanner(round) {
   if (round.result.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")} · ${round.result.pay}x</div></div>`;
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")} · ${round.result.pay}x</div>${shareBtnHtml("Slots", "+" + fmt(round.payout), `${round.result.pay}x на слотах`)}</div>`;
   }
   return `<div class="result-banner lose"><div class="rb-title">Пусто</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")}</div></div>`;
 }
@@ -1328,6 +1578,7 @@ function highlightReels(symbols) {
 
 async function spinSlots() {
   if (S.slots.busy) return;
+  saveLast("slots", { bet: S.slots.bet });
   S.slots.busy = true;
   const button = $("#slots-spin");
   button.disabled = true;
@@ -1596,12 +1847,14 @@ function renderRoulette() {
       <div class="wheel-caption" id="roulette-caption">Американское колесо · 38 секторов</div>
     </div>
     <div class="roulette-felt" id="roulette-felt"></div>
+    <div class="ro-recent" id="ro-recent"></div>
     <div class="panel roulette-controls">
       <div class="roulette-total-row">
         <div class="bets-total">Ставка: <b id="roulette-total">0</b> фишек</div>
         <div class="roulette-mini">
           <button class="btn btn-sm btn-outline" id="roulette-undo">Отменить</button>
           <button class="btn btn-sm btn-outline" id="roulette-clear">Сброс</button>
+          ${rebetBtn("roulette")}
         </div>
       </div>
       <div class="field"><span>Фишка</span></div>
@@ -1686,6 +1939,7 @@ async function spinRoulette() {
   if (!S.roulette.bets.length) return toast("Поставь хотя бы одну фишку");
   if (betTotal() > S.data.chips) return toast("Недостаточно фишек");
   S.roulette.busy = true;
+  saveLast("roulette", { bets: S.roulette.bets.map((b) => ({ ...b })) });
   const button = $("#roulette-spin");
   const felt = $("#roulette-felt");
   const banner = $("#roulette-banner");
@@ -1716,7 +1970,7 @@ async function spinRoulette() {
     if (caption) caption.textContent = `Выпало ${numberLabel} · ${color}`;
     if (banner) {
       if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div></div>`;
+        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div>${shareBtnHtml("Roulette", "+" + fmt(round.payout), `выпало ${numberLabel} · ${color}`)}</div>`;
       } else {
         banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
       }
@@ -1738,6 +1992,8 @@ function renderWallet() {
   const d = S.data;
   const demoNote = $("#demo-note");
   if (demoNote) demoNote.hidden = !d.demoMode;
+  const promoForm = $("#promo-form");
+  if (promoForm) promoForm.hidden = !!d.demoMode;
   const depBtn = $("#open-deposit");
   const wdBtn = $("#open-withdraw");
   if (depBtn) depBtn.disabled = !!d.demoMode;
@@ -1995,6 +2251,7 @@ function renderProfile() {
       .join("");
     $$(".name-badge img", nameBadges).forEach((img) => img.addEventListener("error", () => img.remove()));
   }
+  syncPrefSwitches();
   const cosmetics = $("#profile-cosmetics");
   const cosmeticParts = [];
   if (user.frame && user.frame.title) cosmeticParts.push(`Рамка «${user.frame.title}»`);
@@ -2278,6 +2535,52 @@ $("#open-deposit").addEventListener("click", depositSheet);
 $("#open-withdraw").addEventListener("click", withdrawSheet);
 $("#chips-pill").addEventListener("click", () => setTab("wallet"));
 $("#coins-pill").addEventListener("click", () => setTab("wallet"));
+$("#welcome-accept").addEventListener("click", () => {
+  try { localStorage.setItem("sloty67_welcomed_v1", "1"); } catch {}
+  $("#welcome").hidden = true;
+});
+$("#open-agreement").addEventListener("click", () => openSheet("Пользовательское соглашение", AGREEMENT_HTML));
+$("#pref-sound").addEventListener("click", () => {
+  prefs.sound = !prefs.sound;
+  savePrefs();
+  syncPrefSwitches();
+  if (prefs.sound) sfx("win");
+});
+$("#pref-vibe").addEventListener("click", () => {
+  prefs.vibe = !prefs.vibe;
+  savePrefs();
+  syncPrefSwitches();
+  if (prefs.vibe) buzz(40);
+});
+$("#promo-use").addEventListener("click", async () => {
+  const code = ($("#promo-code")?.value || "").trim();
+  if (!code) return toast("Введи промокод");
+  try {
+    const data = await api("/api/wallet/promo", { code });
+    apply(data);
+    $("#promo-code").value = "";
+    toast("Промокод активирован");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+$("#admin-promo-create").addEventListener("click", async () => {
+  try {
+    const data = await api("/api/admin/action", {
+      action: "promo-create",
+      type: $("#admin-promo-type").value,
+      amount: Number($("#admin-promo-amount").value),
+      maxUses: Number($("#admin-promo-uses").value),
+      expiresDays: Number($("#admin-promo-days").value),
+    });
+    const box = $("#admin-promo-result");
+    box.hidden = false;
+    box.textContent = `Код: ${data.code}`;
+    loadAdmin();
+  } catch (error) {
+    toast(error.message);
+  }
+});
 $("#demo-toggle").addEventListener("click", async (event) => {
   const btn = event.currentTarget;
   btn.disabled = true;
@@ -2294,7 +2597,24 @@ $("#demo-toggle").addEventListener("click", async (event) => {
 });
 $("#creator-crown").addEventListener("click", () => toast("Создатель лудика"));
 document.addEventListener("click", (event) => {
-  if (event.target.closest("[data-creator]")) toast("Создатель лудика");
+  if (event.target.closest("[data-creator]")) {
+    toast("Создатель лудика");
+    return;
+  }
+  const shareBtn = event.target.closest("[data-share]");
+  if (shareBtn) {
+    shareWin(shareBtn.dataset.title || "Слоты 67", shareBtn.dataset.amount || "", shareBtn.dataset.sub || "");
+    return;
+  }
+  const rebetBtnEl = event.target.closest("[data-rebet]");
+  if (rebetBtnEl) {
+    applyRebet(rebetBtnEl.dataset.rebet);
+    return;
+  }
+  const playerEl = event.target.closest("[data-player]");
+  if (playerEl && playerEl.dataset.player && event.target.closest("#leaderboard-card, #feed-list, #admin-top, #admin-users")) {
+    openPlayerProfile(playerEl.dataset.player);
+  }
 });
 $("#demo-faucet").addEventListener("click", async () => {
   try {

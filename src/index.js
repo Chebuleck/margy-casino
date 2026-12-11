@@ -430,7 +430,7 @@ function sanitizeRound(row) {
     base.result = result;
     base.serverSeed = row.server_seed;
   } else if (row.game === "crash") {
-    base.state = { startAt: state.startAt || 0 };
+    base.state = { startAt: state.startAt || 0, autoTarget: state.autoTarget || 0 };
   } else if (row.game === "mines") {
     base.state = {
       mines: state.mines,
@@ -489,16 +489,17 @@ async function finalizeRound(env, round, payout, result, multiplier) {
   const bet = Math.floor(round.bet);
   const won = Math.max(0, finalPayout - bet);
   const lost = Math.max(0, bet - finalPayout);
+  const bonusUsed = Math.max(0, Math.floor(round.bonus_used || 0));
+  const bonusCredit = !round.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
+  const realCredit = round.demo ? finalPayout : finalPayout - bonusCredit;
   const walletCol = round.demo ? "demo_chips" : "chips";
   const batch = [
     db.prepare(
       "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
     ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
-    db.prepare(`UPDATE wallets SET ${walletCol} = ${walletCol} + ?, updated_at = ? WHERE user_id = ?`).bind(
-      finalPayout,
-      t,
-      round.user_id
-    ),
+    db.prepare(
+      `UPDATE wallets SET ${walletCol} = ${walletCol} + ?, bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?`
+    ).bind(realCredit, bonusCredit, t, round.user_id),
   ];
   if (!round.demo) {
     batch.push(
@@ -522,6 +523,16 @@ async function settleStaleCrash(env, userId = "") {
     try { stored = JSON.parse(row.result_json || "{}"); } catch {}
     if (!Number(stored.crashPoint)) continue;
     const deadline = await crashDeadline(row);
+    let storedState = {};
+    try { storedState = JSON.parse(row.state_json || "{}"); } catch {}
+    const autoTarget = Number(storedState.autoTarget) || 0;
+    const currentMult = G.crashMultiplierAt(nowMs() - deadline.startAt);
+    if (autoTarget && autoTarget <= deadline.point && currentMult >= autoTarget) {
+      if (!(await claimRound(env, row.id))) continue;
+      const payout = Math.floor(row.bet * autoTarget);
+      await finalizeRound(env, row, payout, { crashPoint: deadline.point, win: true, auto: true, cashoutAt: autoTarget }, autoTarget);
+      continue;
+    }
     if (nowMs() < deadline.crashAt) continue;
     if (!(await claimRound(env, row.id))) continue;
     await finalizeRound(env, row, 0, { crashPoint: deadline.point, win: false }, 1);
@@ -714,7 +725,28 @@ async function statePayload(env, user, extra = {}) {
       "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
       day.day
     )).results || [];
+  const recentRows =
+    (await q.all(
+      env.DB,
+      "SELECT r.id, r.game, r.bet, r.payout, r.multiplier, r.demo, r.created_at, u.id AS user_id, u.margy_uid, u.mock, u.nickname, u.handle, u.avatar " +
+        "FROM rounds r JOIN users u ON u.id = r.user_id WHERE r.status = 'settled' ORDER BY r.settled_at DESC, r.rowid DESC LIMIT 12"
+    )).results || [];
+  const recentRounds = recentRows.map((row) => ({
+    id: row.id,
+    game: row.game,
+    bet: row.bet,
+    payout: row.payout,
+    multiplier: row.multiplier,
+    demo: !!row.demo,
+    createdAt: row.created_at,
+    userId: row.user_id,
+    nickname: row.nickname,
+    handle: row.handle,
+    avatar: row.avatar,
+    admin: isAdmin(env, row),
+  }));
   const leaderboard = boardRows.map((row) => ({
+    id: row.user_id,
     nickname: row.nickname,
     handle: row.handle,
     avatar: row.avatar,
@@ -760,6 +792,7 @@ async function statePayload(env, user, extra = {}) {
     demoMode: !!fresh.demo_mode,
     realChips: wallet ? wallet.chips : 0,
     demoChips: wallet ? wallet.demo_chips || 0 : 0,
+    bonusChips: wallet ? wallet.bonus_chips || 0 : 0,
     coins,
     budget: reserve,
     day,
@@ -767,6 +800,7 @@ async function statePayload(env, user, extra = {}) {
     withdrawals,
     queuePosition,
     leaderboard,
+    recentRounds,
     myRank,
     ...extra,
   };
@@ -893,6 +927,13 @@ async function handleAdminPanel(env, user, url) {
   const profitToday = totals.lost - totals.won + (feesToday.total || 0);
   for (const u of users) u.admin = isAdmin(env, u);
   for (const u of topPlayers) u.admin = isAdmin(env, u);
+  const promos =
+    (
+      await q.all(
+        env.DB,
+        "SELECT id, type, amount, max_uses, used_count, expires_at, active, created_at FROM promo_codes ORDER BY created_at DESC LIMIT 30"
+      )
+    ).results || [];
   const deposits =
     (
       await q.all(
@@ -944,6 +985,7 @@ async function handleAdminPanel(env, user, url) {
       rounds,
       actions,
       deposits,
+      promos,
     },
   });
 }
@@ -1101,7 +1143,73 @@ async function handleAdminAction(env, user, body) {
     await auditAdmin(env, user, action, depId, { coins: dep.coins, userId: dep.user_id });
     return json({ ok: true });
   }
+  if (action === "promo-create") {
+    const type = body.type === "bonus" ? "bonus" : "chips";
+    const amount = Math.floor(Number(body.amount));
+    if (!Number.isFinite(amount) || amount < 1 || amount > 1000000) {
+      throw new HttpError("Сумма промокода — от 1 до 1000000", 400);
+    }
+    const maxUses = Math.max(1, Math.min(100000, Math.floor(Number(body.maxUses) || 1)));
+    const days = Math.max(1, Math.min(365, Math.floor(Number(body.expiresDays) || 30)));
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const buf = new Uint8Array(8);
+    crypto.getRandomValues(buf);
+    const code = Array.from(buf, (b) => alphabet[b % alphabet.length]).join("");
+    const id = randomId();
+    await q.run(
+      env.DB,
+      "INSERT INTO promo_codes (id, code_hash, type, amount, max_uses, used_count, expires_at, active, created_by, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, 1, ?, ?)",
+      id,
+      await sha256Hex(code),
+      type,
+      amount,
+      maxUses,
+      nowSec() + days * 86400,
+      String(user.margy_uid || user.id),
+      nowSec()
+    );
+    await auditAdmin(env, user, action, id, { type, amount, maxUses, days });
+    return json({ ok: true, code });
+  }
+  if (action === "promo-disable") {
+    await q.run(env.DB, "UPDATE promo_codes SET active = 0 WHERE id = ?", String(body.promoId || ""));
+    await auditAdmin(env, user, action, String(body.promoId || ""), {});
+    return json({ ok: true });
+  }
   throw new HttpError("Неизвестное действие админа", 400);
+}
+
+async function handlePromoRedeem(env, user, body) {
+  if (user.demo_mode) throw new HttpError("В демо-режиме промокоды недоступны", 400);
+  const code = String(body.code || "").trim().toUpperCase().slice(0, 32);
+  if (code.length < 4) throw new HttpError("Проверь код промокода", 400);
+  const codeHash = await sha256Hex(code);
+  const promo = await q.one(
+    env.DB,
+    "UPDATE promo_codes SET used_count = used_count + 1 WHERE code_hash = ? AND active = 1 AND expires_at >= ? AND used_count < max_uses RETURNING id, type, amount",
+    codeHash,
+    nowSec()
+  );
+  if (!promo) throw new HttpError("Промокод не найден, истёк или закончился", 400);
+  await ensureWallet(env, user.id);
+  const t = nowSec();
+  if (promo.type === "bonus") {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'promo', ?, ?, ?, ?, ?)"
+      ).bind(randomId(), user.id, -promo.amount, promo.id, "Бонусный промокод", t, `promo:${promo.id}:${user.id}`),
+    ]);
+  } else {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
+      env.DB.prepare("UPDATE app SET budget_local = budget_local + ? WHERE id = 1").bind(promo.amount),
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'promo', ?, ?, ?, ?, ?)"
+      ).bind(randomId(), user.id, -promo.amount, promo.id, "Промокод фишками", t, `promo:${promo.id}:${user.id}`),
+    ]);
+  }
+  return statePayload(env, user);
 }
 
 async function handleDeposit(env, user, body) {
@@ -1252,6 +1360,54 @@ async function handleSetSeed(env, user, body) {
   return statePayload(env, user);
 }
 
+async function handlePublicProfile(env, user, url) {
+  const targetId = String(url.pathname.split("/")[3] || "");
+  const target = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", targetId);
+  if (!target) throw new HttpError("Игрок не найден", 404);
+  const totals =
+    (await q.one(
+      env.DB,
+      "SELECT COALESCE(SUM(wagered), 0) AS wagered, COALESCE(SUM(won), 0) AS won, COALESCE(SUM(lost), 0) AS lost FROM limits WHERE user_id = ?",
+      target.id
+    )) || { wagered: 0, won: 0, lost: 0 };
+  const roundsCount = (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE user_id = ?", target.id)) || { n: 0 };
+  const today = await dailyLimit(env, target.id);
+  const rankToday =
+    today.wagered > 0
+      ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", today.day, today.wagered)).n + 1
+      : null;
+  const parseJson = (value, fallback) => {
+    try {
+      const parsed = JSON.parse(value || "");
+      return parsed === null || parsed === undefined ? fallback : parsed;
+    } catch {
+      return fallback;
+    }
+  };
+  const badges = parseJson(target.badges_json, []);
+  return json({
+    ok: true,
+    profile: {
+      id: target.id,
+      nickname: target.nickname,
+      handle: target.handle,
+      avatar: target.avatar,
+      badges: Array.isArray(badges) ? badges : [],
+      frame: parseJson(target.frame_json, null),
+      font: parseJson(target.font_json, null),
+      admin: isAdmin(env, target),
+      joinedAt: target.created_at,
+      stats: {
+        wagered: totals.wagered,
+        won: totals.won,
+        lost: totals.lost,
+        rounds: roundsCount.n || 0,
+        rankToday,
+      },
+    },
+  });
+}
+
 async function handleDemoToggle(env, user, body) {
   const demo = body.demo ? 1 : 0;
   await q.run(env.DB, "UPDATE users SET demo_mode = ? WHERE id = ?", demo, user.id);
@@ -1314,8 +1470,33 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
       await q.run(env.DB, "UPDATE limits SET wagered = MAX(0, wagered - ?) WHERE user_id = ? AND day = ?", amount, user.id, day);
     };
   }
+  let bonusUsed = 0;
   try {
-    await debitChips(env, user.id, amount, demo);
+    if (demo) {
+      await debitChips(env, user.id, amount, true);
+    } else {
+      const walletRow = await q.one(env.DB, "SELECT bonus_chips, chips FROM wallets WHERE user_id = ?", user.id);
+      const bonusAvailable = Math.max(0, walletRow ? Math.floor(walletRow.bonus_chips || 0) : 0);
+      bonusUsed = Math.min(bonusAvailable, amount);
+      if (bonusUsed > 0) {
+        const split = await q.run(
+          env.DB,
+          "UPDATE wallets SET bonus_chips = bonus_chips - ?, chips = chips - ?, updated_at = ? WHERE user_id = ? AND bonus_chips >= ? AND chips >= ?",
+          bonusUsed,
+          amount - bonusUsed,
+          nowSec(),
+          user.id,
+          bonusUsed,
+          amount - bonusUsed
+        );
+        if (!split.meta.changes) {
+          bonusUsed = 0;
+          await debitChips(env, user.id, amount, false);
+        }
+      } else {
+        await debitChips(env, user.id, amount, false);
+      }
+    }
   } catch (debitError) {
     await rollbackWager();
     throw debitError;
@@ -1325,8 +1506,8 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO rounds (id, user_id, game, bet, status, state_json, result_json, max_payout,
-         server_seed, server_seed_hash, client_seed, nonce, created_at, idem, demo)
-         VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         server_seed, server_seed_hash, client_seed, nonce, created_at, idem, demo, bonus_used)
+         VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         id,
         user.id,
@@ -1341,11 +1522,17 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
         fair.nonce,
         t,
         key,
-        demo ? 1 : 0
+        demo ? 1 : 0,
+        bonusUsed
       ),
     ]);
   } catch (error) {
-    await creditChips(env, user.id, amount, demo);
+    if (!demo && bonusUsed > 0) {
+      await q.run(env.DB, "UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?", bonusUsed, nowSec(), user.id);
+      await creditChips(env, user.id, amount - bonusUsed, false);
+    } else {
+      await creditChips(env, user.id, amount, demo);
+    }
     await rollbackWager();
     if (String(error.message || error).includes("UNIQUE")) {
       const row = await q.one(env.DB, "SELECT * FROM rounds WHERE idem = ?", key);
@@ -1364,16 +1551,17 @@ async function finishInstant(env, round, payout, result, multiplier) {
   const won = Math.max(0, finalPayout - bet);
   const lost = Math.max(0, bet - finalPayout);
   const t = nowSec();
+  const bonusUsed = Math.max(0, Math.floor(round.bonus_used || 0));
+  const bonusCredit = !round.demo && bonusUsed > 0 ? Math.min(bonusUsed, finalPayout) : 0;
+  const realCredit = round.demo ? finalPayout : finalPayout - bonusCredit;
   const walletCol = round.demo ? "demo_chips" : "chips";
   const batch = [
     env.DB.prepare(
       "UPDATE rounds SET status = 'settled', payout = ?, result_json = ?, multiplier = ?, settled_at = ? WHERE id = ?"
     ).bind(finalPayout, JSON.stringify(result), multiplier || 0, t, round.id),
-    env.DB.prepare(`UPDATE wallets SET ${walletCol} = ${walletCol} + ?, updated_at = ? WHERE user_id = ?`).bind(
-      finalPayout,
-      t,
-      round.user_id
-    ),
+    env.DB.prepare(
+      `UPDATE wallets SET ${walletCol} = ${walletCol} + ?, bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?`
+    ).bind(realCredit, bonusCredit, t, round.user_id),
   ];
   if (!round.demo) {
     batch.push(
@@ -1587,6 +1775,122 @@ async function handleBlackjackHit(env, user, body) {
   return statePayload(env, user, { round: sanitizeRound(row) });
 }
 
+async function handleBlackjackDouble(env, user, body) {
+  const round = await bjLoadRunning(env, user, body);
+  const state = JSON.parse(round.state_json || "{}");
+  if (!Array.isArray(state.player) || state.player.length !== 2 || !Array.isArray(state.deck) || !state.deck.length) {
+    throw new HttpError("Удвоение доступно только с первыми двумя картами", 400);
+  }
+  const cfg = config(env);
+  const origBet = Math.floor(round.bet);
+  const demo = !!round.demo;
+  const newCap = Math.max(Math.floor(round.max_payout || 0), Math.min(cfg.maxWin, origBet * 4));
+  if (!demo) {
+    const st = await reserveState(env);
+    if (st.available < newCap - Math.floor(round.max_payout || 0)) {
+      throw new HttpError("Банк казино сейчас не покрывает удвоение", 409, "reserve");
+    }
+  }
+  if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+  let bonusTake2 = 0;
+  let reservedDay = false;
+  try {
+    if (!demo) {
+      const day = dayKey();
+      await q.run(env.DB, "INSERT OR IGNORE INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, 0, 0)", user.id, day);
+      const reserved = await q.run(
+        env.DB,
+        "UPDATE limits SET wagered = wagered + ? WHERE user_id = ? AND day = ? AND wagered + ? <= ?",
+        origBet,
+        user.id,
+        day,
+        origBet,
+        cfg.dailyWager
+      );
+      if (!reserved.meta.changes) throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+      reservedDay = true;
+      const walletRow = await q.one(env.DB, "SELECT bonus_chips FROM wallets WHERE user_id = ?", user.id);
+      const bonusAvailable = Math.max(0, walletRow ? Math.floor(walletRow.bonus_chips || 0) : 0);
+      bonusTake2 = Math.min(bonusAvailable, origBet);
+      if (bonusTake2 > 0) {
+        const split = await q.run(
+          env.DB,
+          "UPDATE wallets SET bonus_chips = bonus_chips - ?, chips = chips - ?, updated_at = ? WHERE user_id = ? AND bonus_chips >= ? AND chips >= ?",
+          bonusTake2,
+          origBet - bonusTake2,
+          nowSec(),
+          user.id,
+          bonusTake2,
+          origBet - bonusTake2
+        );
+        if (!split.meta.changes) {
+          bonusTake2 = 0;
+          await debitChips(env, user.id, origBet, false);
+        }
+      } else {
+        await debitChips(env, user.id, origBet, false);
+      }
+    } else {
+      await debitChips(env, user.id, origBet, true);
+    }
+  } catch (error) {
+    if (reservedDay) {
+      await q.run(env.DB, "UPDATE limits SET wagered = MAX(0, wagered - ?) WHERE user_id = ? AND day = ?", origBet, user.id, dayKey());
+    }
+    await q.run(env.DB, "UPDATE rounds SET status = 'running' WHERE id = ?", round.id);
+    throw error;
+  }
+  const deck = [...state.deck];
+  const player = [...state.player, deck.shift()];
+  const updatedRound = {
+    ...round,
+    bet: origBet * 2,
+    max_payout: newCap,
+    bonus_used: Math.floor(round.bonus_used || 0) + bonusTake2,
+  };
+  await q.run(
+    env.DB,
+    "UPDATE rounds SET bet = ?, max_payout = ?, bonus_used = ?, state_json = ? WHERE id = ?",
+    updatedRound.bet,
+    newCap,
+    updatedRound.bonus_used,
+    JSON.stringify({ ...state, deck, player }),
+    round.id
+  );
+  const dealer = [...(state.dealer || [])];
+  const outcome = G.bjValue(player).total > 21 ? "bust" : "";
+  if (!outcome) {
+    while (G.bjValue(dealer).total < 17 && deck.length) dealer.push(deck.shift());
+  }
+  const payout = G.bjPayout(updatedRound.bet, player, dealer);
+  const pv = G.bjValue(player).total;
+  const dv = G.bjValue(dealer).total;
+  const finalOutcome =
+    outcome ||
+    (G.bjIsBlackjack(player)
+      ? "blackjack"
+      : dv > 21 || pv > dv
+        ? "win"
+        : pv === dv
+          ? "push"
+          : "lose");
+  const result = {
+    player,
+    dealer,
+    playerValue: pv,
+    dealerValue: dv,
+    outcome: finalOutcome,
+    win: payout > updatedRound.bet,
+    blackjack: G.bjIsBlackjack(player),
+    doubled: true,
+  };
+  const multiplier = updatedRound.bet ? Math.round((payout / updatedRound.bet) * 10000) / 10000 : 0;
+  await finalizeRound(env, updatedRound, payout, result, multiplier);
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+  await processQueue(env);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
 async function handleBlackjackStand(env, user, body) {
   const round = await bjLoadRunning(env, user, body);
   const state = JSON.parse(round.state_json || "{}");
@@ -1777,8 +2081,15 @@ async function handleCrashStart(env, user, body) {
     user.id
   );
   if (running) throw new HttpError("Сначала завершите текущий раунд", 409, "busy");
+  let autoTarget = 0;
+  if (body.autoCashout !== undefined && body.autoCashout !== null && body.autoCashout !== "") {
+    autoTarget = Number(body.autoCashout);
+    if (!Number.isFinite(autoTarget) || autoTarget < 1.01 || autoTarget > 1000) {
+      throw new HttpError("Авто-кэшаут — от 1.01x до 1000x", 400);
+    }
+  }
   const started = await beginRound(env, user, "crash", body.bet, body.idem, {
-    state: { startAt: nowMs() },
+    state: { startAt: nowMs(), autoTarget },
   });
   if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
   const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
@@ -1787,7 +2098,7 @@ async function handleCrashStart(env, user, body) {
     env.DB,
     "UPDATE rounds SET result_json = ?, state_json = ? WHERE id = ? AND status = 'running'",
     JSON.stringify({ crashPoint: point }),
-    JSON.stringify({ startAt: nowMs() }),
+    JSON.stringify({ startAt: nowMs(), autoTarget }),
     started.round.id
   );
   if (point <= 1) {
@@ -1812,6 +2123,19 @@ async function handleCrashStatus(env, user, url) {
   if (!round) throw new HttpError("Раунд не найден", 404);
   if (round.status === "running") {
     const deadline = await crashDeadline(round);
+    let crashState = {};
+    try { crashState = JSON.parse(round.state_json || "{}"); } catch {}
+    const autoTarget = Number(crashState.autoTarget) || 0;
+    const currentMult = G.crashMultiplierAt(nowMs() - deadline.startAt);
+    if (autoTarget && autoTarget <= deadline.point && currentMult >= autoTarget) {
+      if (await claimRound(env, round.id)) {
+        const payout = Math.floor(round.bet * autoTarget);
+        await finalizeRound(env, round, payout, { crashPoint: deadline.point, win: true, auto: true, cashoutAt: autoTarget }, autoTarget);
+        await processQueue(env);
+      }
+      round = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+      return json({ ok: true, alive: false, auto: true, round: sanitizeRound(round) });
+    }
     if (nowMs() >= deadline.crashAt) {
       if (await claimRound(env, round.id)) {
         await finalizeRound(env, round, 0, { crashPoint: deadline.point, win: false }, 1);
@@ -2006,6 +2330,9 @@ async function ensureSchema(env) {
     "ALTER TABLE users ADD COLUMN demo_mode INTEGER DEFAULT 0",
     "ALTER TABLE wallets ADD COLUMN demo_chips INTEGER DEFAULT 0",
     "ALTER TABLE rounds ADD COLUMN demo INTEGER DEFAULT 0",
+    "ALTER TABLE wallets ADD COLUMN bonus_chips INTEGER DEFAULT 0",
+    "ALTER TABLE rounds ADD COLUMN bonus_used INTEGER DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS promo_codes (id TEXT PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL, type TEXT NOT NULL, amount INTEGER NOT NULL, max_uses INTEGER NOT NULL DEFAULT 1, used_count INTEGER DEFAULT 0, expires_at INTEGER NOT NULL, active INTEGER DEFAULT 1, created_by TEXT DEFAULT '', created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, code_hash TEXT DEFAULT '')",
     "ALTER TABLE auth_tickets ADD COLUMN code_hash TEXT DEFAULT ''",
@@ -2066,6 +2393,7 @@ async function route(request, env) {
       await enforceRate(env, `api-user:${user.id}:read`, 1500);
     } else if (
       path === "/api/demo/toggle" ||
+      path === "/api/wallet/promo" ||
       path === "/api/wallet/deposit" ||
       path === "/api/wallet/withdraw" ||
       path === "/api/wallet/cancel" ||
@@ -2098,6 +2426,7 @@ async function route(request, env) {
       );
       return logoutResponse;
     }
+    if (path === "/api/wallet/promo" && method === "POST") return json(await handlePromoRedeem(env, user, body));
     if (path === "/api/wallet/deposit" && method === "POST") return json(await handleDeposit(env, user, body));
     if (path === "/api/wallet/withdraw" && method === "POST") return json(await handleWithdraw(env, user, body));
     if (path === "/api/wallet/cancel" && method === "POST") return json(await handleCancelWithdraw(env, user, body));
@@ -2113,12 +2442,14 @@ async function route(request, env) {
     if (path === "/api/games/crash/start" && method === "POST") return json(await handleCrashStart(env, user, body));
     if (path === "/api/games/crash/status" && method === "GET") return handleCrashStatus(env, user, url);
     if (path === "/api/games/crash/cashout" && method === "POST") return json(await handleCrashCashout(env, user, body));
+    if (path.startsWith("/api/players/") && method === "GET") return handlePublicProfile(env, user, url);
     if (path === "/api/games/coinflip" && method === "POST") return json(await handleCoinFlip(env, user, body));
     if (path === "/api/games/hilo/start" && method === "POST") return json(await handleHiloStart(env, user, body));
     if (path === "/api/games/hilo/guess" && method === "POST") return json(await handleHiloGuess(env, user, body));
     if (path === "/api/games/blackjack/start" && method === "POST") return json(await handleBlackjackStart(env, user, body));
     if (path === "/api/games/blackjack/hit" && method === "POST") return json(await handleBlackjackHit(env, user, body));
     if (path === "/api/games/blackjack/stand" && method === "POST") return json(await handleBlackjackStand(env, user, body));
+    if (path === "/api/games/blackjack/double" && method === "POST") return json(await handleBlackjackDouble(env, user, body));
     return json({ error: "Неизвестный адрес" }, 404);
   }
 
