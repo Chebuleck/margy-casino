@@ -123,12 +123,12 @@ function openThemeSheet() {
       (pal) =>
         `<button type="button" class="theme-opt${themePrefs.palette === pal.id ? " on" : ""}" data-palette="${pal.id}"><span class="theme-dots">${pal.dots.map((c) => `<i style="background:${c}"></i>`).join("")}</span><span class="theme-name">${pal.name}</span>${themePrefs.palette === pal.id ? '<span class="theme-check">✓</span>' : ""}</button>`
     ).join("")}</div>
-    <button type="button" class="menu-item" id="theme-motion" role="switch" aria-checked="${themePrefs.motion}">
-      <span class="menu-main"><b>Плавные анимации</b><small>Отключи, если эффекты отвлекают</small></span><span class="switch"><i></i></span>
-    </button>
-    <button type="button" class="menu-item" id="theme-compact" role="switch" aria-checked="${themePrefs.compact}">
-      <span class="menu-main"><b>Компактный интерфейс</b><small>Меньше отступы — больше умещается</small></span><span class="switch"><i></i></span>
-    </button>`
+    <div class="menu-item" id="theme-motion" role="switch" tabindex="0" aria-checked="${themePrefs.motion}">
+      <span class="menu-main"><b>Плавные анимации</b><small>Отключи, если эффекты отвлекают</small></span><md-switch ${themePrefs.motion ? "selected" : ""} aria-label="Плавные анимации"></md-switch>
+    </div>
+    <div class="menu-item" id="theme-compact" role="switch" tabindex="0" aria-checked="${themePrefs.compact}">
+      <span class="menu-main"><b>Компактный интерфейс</b><small>Меньше отступы — больше умещается</small></span><md-switch ${themePrefs.compact ? "selected" : ""} aria-label="Компактный интерфейс"></md-switch>
+    </div>`
   );
   $$("#sheet-body [data-palette]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -140,19 +140,25 @@ function openThemeSheet() {
   );
   const motionBtn = $("#theme-motion");
   if (motionBtn)
-    motionBtn.addEventListener("click", () => {
-      themePrefs.motion = !themePrefs.motion;
+    motionBtn.addEventListener("click", (event) => {
+      const fromSwitch = event.target.closest("md-switch");
+      themePrefs.motion = fromSwitch ? fromSwitch.selected : !themePrefs.motion;
       saveThemePrefs();
       applyTheme();
       motionBtn.setAttribute("aria-checked", themePrefs.motion ? "true" : "false");
+      const sw = motionBtn.querySelector("md-switch");
+      if (sw) sw.selected = themePrefs.motion;
     });
   const compactBtn = $("#theme-compact");
   if (compactBtn)
-    compactBtn.addEventListener("click", () => {
-      themePrefs.compact = !themePrefs.compact;
+    compactBtn.addEventListener("click", (event) => {
+      const fromSwitch = event.target.closest("md-switch");
+      themePrefs.compact = fromSwitch ? fromSwitch.selected : !themePrefs.compact;
       saveThemePrefs();
       applyTheme();
       compactBtn.setAttribute("aria-checked", themePrefs.compact ? "true" : "false");
+      const sw = compactBtn.querySelector("md-switch");
+      if (sw) sw.selected = themePrefs.compact;
     });
 }
 function savePrefs() {
@@ -191,10 +197,10 @@ function loadLast(game) {
   try { return JSON.parse(localStorage.getItem("sloty67_last_" + game) || "null"); } catch { return null; }
 }
 function rebetBtn(game) {
-  return loadLast(game) ? `<button class="btn btn-outline btn-sm" data-rebet="${game}" type="button">Повторить ставку</button>` : "";
+  return loadLast(game) ? `<md-outlined-button class="btn btn-outline btn-sm" data-rebet="${game}" type="button">Повторить ставку</md-outlined-button>` : "";
 }
 function shareBtnHtml(title, amount, sub) {
-  return `<button class="btn btn-tonal btn-sm share-btn" data-share="1" data-title="${escapeAttr(title)}" data-amount="${escapeAttr(amount)}" data-sub="${escapeAttr(sub)}" type="button">Поделиться</button>`;
+  return `<md-filled-tonal-button class="btn btn-tonal btn-sm share-btn" data-share="1" data-title="${escapeAttr(title)}" data-amount="${escapeAttr(amount)}" data-sub="${escapeAttr(sub)}" type="button">Поделиться</md-filled-tonal-button>`;
 }
 async function shareWin(title, amount, sub) {
   const c = document.createElement("canvas");
@@ -301,6 +307,10 @@ function syncPrefSwitches() {
   const vibeBtn = $("#pref-vibe");
   if (soundBtn) soundBtn.setAttribute("aria-checked", prefs.sound ? "true" : "false");
   if (vibeBtn) vibeBtn.setAttribute("aria-checked", prefs.vibe ? "true" : "false");
+  const soundSwitch = $("#pref-sound-switch");
+  const vibeSwitch = $("#pref-vibe-switch");
+  if (soundSwitch) soundSwitch.selected = prefs.sound;
+  if (vibeSwitch) vibeSwitch.selected = prefs.vibe;
 }
 function renderFeed() {
   const box = $("#feed-list");
@@ -620,7 +630,7 @@ function renderAdmin(admin) {
         .map((u) => {
           const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
           const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
-          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${escapeHtml(u.nickname || u.handle || "Игрок")}</b>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</button></span></div>`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${escapeHtml(u.nickname || u.handle || "Игрок")}</b>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</md-filled-tonal-button><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</md-filled-tonal-button><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</md-outlined-button><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</md-outlined-button></span></div>`;
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;
@@ -630,7 +640,7 @@ function renderAdmin(admin) {
       ? admin.promos
           .map(
             (pr) =>
-              `<div class="li-item"><span class="li-main"><b>${pr.type === "bonus" ? "Бонус" : "Фишки"} · ${fmt(pr.amount)} M</b><small>использовано ${fmt(pr.used_count)}/${fmt(pr.max_uses)} · до ${new Date(pr.expires_at * 1000).toLocaleDateString("ru-RU")}${pr.active ? "" : " · выключен"}</small></span>${pr.active ? `<span class="admin-btns"><button class="btn btn-outline btn-sm" data-admin-action="promo-disable" data-promo="${escapeAttr(pr.id)}">Выключить</button></span>` : ""}</div>`
+              `<div class="li-item"><span class="li-main"><b>${pr.type === "bonus" ? "Бонус" : "Фишки"} · ${fmt(pr.amount)} M</b><small>использовано ${fmt(pr.used_count)}/${fmt(pr.max_uses)} · до ${new Date(pr.expires_at * 1000).toLocaleDateString("ru-RU")}${pr.active ? "" : " · выключен"}</small></span>${pr.active ? `<span class="admin-btns"><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="promo-disable" data-promo="${escapeAttr(pr.id)}">Выключить</md-outlined-button></span>` : ""}</div>`
           )
           .join("")
       : `<div class="empty">Промокодов пока нет.</div>`;
@@ -641,7 +651,7 @@ function renderAdmin(admin) {
       ? admin.deposits
           .map((d) => {
             const review = d.status === "review" || d.status === "pending";
-            return `<div class="li-item"><span class="li-ava">${adminAva(d.avatar)}</span><span class="li-main"><b>${escapeHtml(d.nickname || d.handle || "Игрок")}</b><small>${fmt(d.coins)} M · ${escapeHtml(d.status)} · ${timeText(d.created_at)}</small></span>${review ? `<span class="admin-btns"><button class="btn btn-primary btn-sm" data-admin-action="deposit-paid" data-dep="${escapeAttr(d.id)}">Зачислить</button><button class="btn btn-outline btn-sm" data-admin-action="deposit-failed" data-dep="${escapeAttr(d.id)}">Отклонить</button></span>` : ""}</div>`;
+            return `<div class="li-item"><span class="li-ava">${adminAva(d.avatar)}</span><span class="li-main"><b>${escapeHtml(d.nickname || d.handle || "Игрок")}</b><small>${fmt(d.coins)} M · ${escapeHtml(d.status)} · ${timeText(d.created_at)}</small></span>${review ? `<span class="admin-btns"><md-filled-button class="btn btn-primary btn-sm" data-admin-action="deposit-paid" data-dep="${escapeAttr(d.id)}">Зачислить</md-filled-button><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="deposit-failed" data-dep="${escapeAttr(d.id)}">Отклонить</md-outlined-button></span>` : ""}</div>`;
           })
           .join("")
       : `<div class="empty">Депозитов пока нет.</div>`;
@@ -651,13 +661,13 @@ function renderAdmin(admin) {
         .map((w) => {
           const buttons = [
             w.status === "queued" || w.status === "review"
-              ? `<button class="btn btn-primary btn-sm" data-admin-action="withdraw-pay" data-wid="${escapeAttr(w.id)}">Выплатить</button>`
+              ? `<md-filled-button class="btn btn-primary btn-sm" data-admin-action="withdraw-pay" data-wid="${escapeAttr(w.id)}">Выплатить</md-filled-button>`
               : "",
             w.status === "queued" || w.status === "review"
-              ? `<button class="btn btn-outline btn-sm" data-admin-action="withdraw-reject" data-wid="${escapeAttr(w.id)}">Отклонить</button>`
+              ? `<md-outlined-button class="btn btn-outline btn-sm" data-admin-action="withdraw-reject" data-wid="${escapeAttr(w.id)}">Отклонить</md-outlined-button>`
               : "",
             w.status === "review"
-              ? `<button class="btn btn-tonal btn-sm" data-admin-action="withdraw-requeue" data-wid="${escapeAttr(w.id)}">В очередь</button>`
+              ? `<md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="withdraw-requeue" data-wid="${escapeAttr(w.id)}">В очередь</md-filled-tonal-button>`
               : "",
           ].join("");
           return `<div class="li-item"><span class="li-main"><b>${escapeHtml(w.nickname || w.handle || "Игрок")}</b><small>${fmt(w.chips)} фишек → ${fmt(w.coins)} M · комиссия ${fmt(w.fee)} · ${escapeHtml(w.status)}${w.error ? ` · ${escapeHtml(w.error)}` : ""}</small></span><span class="admin-btns">${buttons}</span></div>`;
@@ -732,6 +742,7 @@ function setTab(tab) {
   $$(".navbtn").forEach((b) => {
     const on = b.dataset.tab === active;
     b.classList.toggle("active", on);
+    b.toggleAttribute("active", on);
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
@@ -784,9 +795,9 @@ function renderGame() {
 function betRow(id, value, min, max, step = 10) {
   return `
     <div class="bet-row">
-      <button class="stepper" data-step="-1"><svg><use href="#i-minus"/></svg></button>
+      <md-icon-button class="stepper" data-step="-1"><svg><use href="#i-minus"/></svg></md-icon-button>
       <input class="bet-input" id="${id}" type="number" inputmode="numeric" value="${value}" min="${min}" max="${max}">
-      <button class="stepper" data-step="1"><svg><use href="#i-plus"/></svg></button>
+      <md-icon-button class="stepper" data-step="1"><svg><use href="#i-plus"/></svg></md-icon-button>
     </div>
     <div class="quick">
       ${[10, 25, 50, 100].map((v) => `<button class="chipbtn" data-bet="${v}">${v}</button>`).join("")}
@@ -857,7 +868,7 @@ function renderDice() {
         <div class="stat"><div class="k">Выплата</div><div class="v" id="dice-payout"></div></div>
       </div>
     </div>
-    <button class="btn btn-primary btn-lg" id="dice-roll">Бросить</button>
+    <md-filled-button class="btn btn-primary btn-lg" id="dice-roll">Бросить</md-filled-button>
     ${rebetBtn("dice")}`;
 
   const input = $("#dice-bet", body);
@@ -961,8 +972,8 @@ function renderCrash() {
     <div class="panel">
       <div class="field"><span>Ставка</span></div>
       ${betRow("crash-bet", S.crash.bet || 20, cfg.minBet, cfg.maxBet)}
-      <div class="textfield mt14"><input class="input" id="crash-auto" type="number" step="0.1" min="1.01" max="1000" placeholder=" "><label for="crash-auto">Авто-кэшаут × (пусто — выкл)</label></div>
-      <button class="btn btn-primary btn-lg mt14" id="crash-action">Запустить</button>
+      <md-outlined-text-field class="mt14" id="crash-auto" type="number" step="0.1" min="1.01" max="1000" label="Авто-кэшаут × (пусто — выкл)" style="width:100%"></md-outlined-text-field>
+      <md-filled-button class="btn btn-primary btn-lg mt14" id="crash-action">Запустить</md-filled-button>
       ${rebetBtn("crash")}
     </div>
     <div id="crash-banner"></div>`;
@@ -1252,7 +1263,7 @@ function renderMines() {
       <div class="seg" id="mines-count">
         ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}" ${S.mines.round && S.mines.round.status === "running" ? "disabled" : ""}>${m}</button>`).join("")}
       </div>
-      ${running ? "" : `<button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</button>`}
+      ${running ? "" : `<md-filled-button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</md-filled-button>`}
       ${rebetBtn("mines")}
     </div>
     <div id="mines-area"></div>`;
@@ -1336,8 +1347,8 @@ function renderMinesArea() {
     </div>
     <div class="mines-grid">${cells.join("")}</div>
     ${running
-      ? `<button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.floor(round.bet * mult))}</button>`
-      : `<button class="btn btn-outline btn-lg" id="mines-new">Новая игра</button>`}
+      ? `<md-filled-button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.floor(round.bet * mult))}</md-filled-button>`
+      : `<md-outlined-button class="btn btn-outline btn-lg" id="mines-new">Новая игра</md-outlined-button>`}
     <div id="mines-banner"></div>`;
 
   $$(".mine-cell[data-cell]", area).forEach((cell) =>
@@ -1410,7 +1421,7 @@ function renderSlots() {
     <div class="panel mt14">
       <div class="field"><span>Ставка</span></div>
       ${betRow("slots-bet", S.slots.bet, cfg.minBet, cfg.maxBet)}
-      <button class="btn btn-primary btn-lg mt14" id="slots-spin">Крутить</button>
+      <md-filled-button class="btn btn-primary btn-lg mt14" id="slots-spin">Крутить</md-filled-button>
     </div>
     <div class="panel">
       <div class="panel-title">Выплаты за линию</div>
@@ -1474,10 +1485,10 @@ function renderBlackjack() {
       <div class="field"><span>Ставка</span></div>
       ${betRow("bj-bet", S.bj.bet, cfg.minBet, cfg.maxBet)}
       <div class="row mt14" style="gap:8px">
-        <button class="btn btn-primary btn-lg" id="bj-start" ${running ? "disabled" : ""}>Раздать</button>
-        <button class="btn btn-tonal btn-lg" id="bj-hit" ${running ? "" : "disabled"}>Ещё</button>
-        <button class="btn btn-tonal btn-lg" id="bj-double" ${running && playerCards.length === 2 ? "" : "disabled"}>Двойная</button>
-        <button class="btn btn-outline btn-lg" id="bj-stand" ${running ? "" : "disabled"}>Хватит</button>
+        <md-filled-button class="btn btn-primary btn-lg" id="bj-start" ${running ? "disabled" : ""}>Раздать</md-filled-button>
+        <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-hit" ${running ? "" : "disabled"}>Ещё</md-filled-tonal-button>
+        <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-double" ${running && playerCards.length === 2 ? "" : "disabled"}>Двойная</md-filled-tonal-button>
+        <md-outlined-button class="btn btn-outline btn-lg" id="bj-stand" ${running ? "" : "disabled"}>Хватит</md-outlined-button>
         ${rebetBtn("blackjack")}
       </div>
       <p class="sheet-note">Блэкджек платит 3:2, дилер стоит на всех 17. Макс. выплата за раунд сейчас — ${fmt(cfg.maxWin)} M.</p>
@@ -1539,7 +1550,7 @@ function renderCoinFlip() {
         <button data-choice="heads" class="${S.coin.choice === "heads" ? "on" : ""}">Орёл</button>
         <button data-choice="tails" class="${S.coin.choice === "tails" ? "on" : ""}">Решка</button>
       </div>
-      <button class="btn btn-primary btn-lg mt14" id="coin-flip">Подбросить · ×1.96</button>
+      <md-filled-button class="btn btn-primary btn-lg mt14" id="coin-flip">Подбросить · ×1.96</md-filled-button>
       ${rebetBtn("coinflip")}
     </div>`;
   wireBetRow(body, "coin-bet", (v) => (S.coin.bet = v));
@@ -1606,7 +1617,7 @@ function renderHilo() {
       <div class="seg" id="hilo-guess">
         <button data-dir="lower">Ниже · ×${Number(round.state.multLower || 0).toFixed(2)}</button>
         <button data-dir="higher">Выше · ×${Number(round.state.multHigher || 0).toFixed(2)}</button>
-      </div>` : `<button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</button> ${rebetBtn("hilo")}`}
+      </div>` : `<md-filled-button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</md-filled-button> ${rebetBtn("hilo")}`}
       <p class="sheet-note">Равная карта — проигрыш. Выплата считается по точным шансам ×0.97.</p>
     </div>`;
   wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
@@ -1947,8 +1958,8 @@ function renderRoulette() {
       <div class="roulette-total-row">
         <div class="bets-total">Ставка: <b id="roulette-total">0</b> фишек</div>
         <div class="roulette-mini">
-          <button class="btn btn-sm btn-outline" id="roulette-undo">Отменить</button>
-          <button class="btn btn-sm btn-outline" id="roulette-clear">Сброс</button>
+          <md-outlined-button class="btn btn-sm btn-outline" id="roulette-undo">Отменить</md-outlined-button>
+          <md-outlined-button class="btn btn-sm btn-outline" id="roulette-clear">Сброс</md-outlined-button>
           ${rebetBtn("roulette")}
         </div>
       </div>
@@ -1956,7 +1967,7 @@ function renderRoulette() {
       <div class="quick" id="roulette-chips">
         ${[5, 10, 25, 50, 100].map((v) => `<button class="chipbtn ${S.roulette.chip === v ? "sel" : ""}" data-chip="${v}">${v}</button>`).join("")}
       </div>
-      <button class="btn btn-primary btn-lg mt14" id="roulette-spin">Крутить колесо</button>
+      <md-filled-button class="btn btn-primary btn-lg mt14" id="roulette-spin">Крутить колесо</md-filled-button>
     </div>
     <div id="roulette-banner"></div>`;
   syncRouletteWheel();
@@ -2175,7 +2186,7 @@ async function depositSheet() {
       ${[100, 500, 1000, 2000].map((v) => `<button class="chipbtn" data-amount="${v}">${v}</button>`).join("")}
     </div>
     <div class="textfield mt14"><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${Number(cfg.minDeposit)}" value="${Number(cfg.minDeposit)}" placeholder=" "><label for="deposit-amount">Сумма, M</label></div>
-    <button class="btn btn-primary" id="deposit-go">Пополнить</button>
+    <md-filled-button class="btn btn-primary" id="deposit-go">Пополнить</md-filled-button>
     <p class="sheet-note">Минимум ${cfg.minDeposit} M. Комиссия на вывод сейчас ${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}% и меняется каждый час. Следующее обновление: ${next}.</p>`
   );
   $$("#deposit-presets [data-amount]").forEach((b) =>
@@ -2211,7 +2222,7 @@ async function withdrawSheet() {
     <div class="textfield"><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${Number(cfg.minWithdraw)}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}" placeholder=" "><label for="withdraw-amount">Сколько фишек</label></div>
     <div class="amount-preview"><span>Комиссия сейчас</span><b id="withdraw-fee">0</b></div>
     <div class="amount-preview"><span>Получишь</span><b id="withdraw-net">0</b></div>
-    <button class="btn btn-primary" id="withdraw-go">Вывести</button>
+    <md-filled-button class="btn btn-primary" id="withdraw-go">Вывести</md-filled-button>
     <p class="sheet-note">Если в банке казино не хватает коинов, заявка встанет в очередь и выплатится автоматически. Фишки блокируются до выплаты.</p>`
   );
   const input = $("#withdraw-amount");
@@ -2583,12 +2594,21 @@ async function init() {
   }
 }
 
+$("#margy-login")?.addEventListener("click", (event) => {
+  // md-filled-button without upgrade (CDN unreachable) does not navigate by itself.
+  const btn = event.currentTarget;
+  if (!btn.shadowRoot) {
+    event.preventDefault();
+    location.href = btn.getAttribute("href") || "/auth/start";
+  }
+});
 $("#mock-login").addEventListener("click", async () => {
   const name = ($("#mock-name").value || "tester").trim().slice(0, 24);
   location.href = `/api/mock/login?user=${encodeURIComponent(name)}`;
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#nav-fab")?.addEventListener("click", () => depositSheet());
 $$("#sheet [data-close]").forEach((b) => b.addEventListener("click", closeSheet));
 $("#tab-admin").addEventListener("keydown", (event) => {
   if ((event.key === "Enter" || event.key === " ") && event.target.classList?.contains("clickable")) {
@@ -2657,14 +2677,16 @@ $("#welcome-accept").addEventListener("click", () => {
   $("#welcome").hidden = true;
 });
 $("#open-agreement").addEventListener("click", () => openSheet("Пользовательское соглашение", AGREEMENT_HTML));
-$("#pref-sound").addEventListener("click", () => {
-  prefs.sound = !prefs.sound;
+$("#pref-sound").addEventListener("click", (event) => {
+  const fromSwitch = event.target.closest("md-switch");
+  prefs.sound = fromSwitch ? fromSwitch.selected : !prefs.sound;
   savePrefs();
   syncPrefSwitches();
   if (prefs.sound) sfx("win");
 });
-$("#pref-vibe").addEventListener("click", () => {
-  prefs.vibe = !prefs.vibe;
+$("#pref-vibe").addEventListener("click", (event) => {
+  const fromSwitch = event.target.closest("md-switch");
+  prefs.vibe = fromSwitch ? fromSwitch.selected : !prefs.vibe;
   savePrefs();
   syncPrefSwitches();
   if (prefs.vibe) buzz(40);

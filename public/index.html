@@ -7,7 +7,7 @@
 <title>Слоты 67</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=3">
+<link rel="stylesheet" href="/style.css?v=4">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -64,7 +64,7 @@
       <summary>Пользовательское соглашение (полный текст)</summary>
       <div id="welcome-agreement"></div>
     </details>
-    <button class="btn btn-primary btn-lg" id="welcome-accept">Продолжить</button>
+    <md-filled-button class="btn btn-primary btn-lg" id="welcome-accept">Продолжить</md-filled-button>
     <p class="sheet-note">Нажимая «Продолжить», ты подтверждаешь, что тебе есть 18 лет и ты принимаешь условия соглашения выше.</p>
   </div>
 </div>
@@ -78,13 +78,13 @@
   </div>
   <h1>Слоты 67</h1>
   <p class="login-sub">Фишки, столы и прозрачная математика. Вход через Margy ID, коины остаются в твоём кошельке.</p>
-  <a class="btn btn-primary btn-lg" id="margy-login" href="/auth/start">Войти через Margy ID</a>
+  <md-filled-button class="btn btn-primary btn-lg" id="margy-login" href="/auth/start">Войти через Margy ID</md-filled-button>
   <div class="login-error" id="login-error" hidden></div>
   <div id="mock-box" class="mock-box" hidden>
     <div class="mock-title">Демо-режим</div>
     <div class="mock-row">
-      <div class="textfield" style="flex:1"><input id="mock-name" class="input" value="tester" maxlength="24" autocomplete="off" placeholder=" "><label for="mock-name">Имя</label></div>
-      <button class="btn btn-tonal" id="mock-login">Войти</button>
+      <md-outlined-text-field id="mock-name" label="Имя" value="tester" maxlength="24" autocomplete="off" style="flex:1"></md-outlined-text-field>
+      <md-filled-tonal-button class="btn btn-tonal" id="mock-login">Войти</md-filled-tonal-button>
     </div>
     <p class="fine">Тестовый режим без Margy ID. Коины ненастоящие.</p>
   </div>
@@ -112,12 +112,12 @@
           <div class="hero-value"><span id="hero-chips">0</span><span class="hero-unit">фишек</span></div>
           <div class="hero-sub"><span id="hero-coins">0</span> M в кошельке</div>
         </div>
-        <button class="btn btn-tonal" id="hero-deposit">Пополнить</button>
+        <md-filled-tonal-button class="btn btn-tonal" id="hero-deposit">Пополнить</md-filled-tonal-button>
       </div>
       <div class="pause-banner" id="pause-banner" hidden></div>
       <div class="games-head">
         <h2 class="section-title">Столы</h2>
-        <button class="btn btn-tonal btn-sm" id="open-history"><svg><use href="#i-history"/></svg>История</button>
+        <md-outlined-button class="btn btn-outline btn-sm" id="open-history"><svg slot="icon"><use href="#i-history"/></svg>История</md-outlined-button>
       </div>
       <div class="game-grid" id="game-grid"></div>
       <div class="daily-card" id="daily-card"></div>
@@ -139,25 +139,22 @@
         </div>
       </div>
       <div class="action-row">
-        <button class="btn btn-primary" id="open-deposit">Пополнить</button>
-        <button class="btn btn-outline" id="open-withdraw">Вывести</button>
+        <md-filled-button class="btn btn-primary" id="open-deposit">Пополнить</md-filled-button>
+        <md-outlined-button class="btn btn-outline" id="open-withdraw">Вывести</md-outlined-button>
       </div>
       <div id="promo-form" class="mt14">
-        <div class="textfield">
-          <input class="input" id="promo-code" type="text" maxlength="32" autocomplete="off" placeholder=" " style="text-transform:uppercase">
-          <label for="promo-code">Промокод</label>
-        </div>
-        <button class="btn btn-tonal btn-sm mt8" id="promo-use">Активировать</button>
+        <md-outlined-text-field id="promo-code" label="Промокод" maxlength="32" autocomplete="off" style="text-transform:uppercase;width:100%"></md-outlined-text-field>
+        <md-filled-tonal-button class="btn btn-tonal btn-sm mt8" id="promo-use">Активировать</md-filled-tonal-button>
       </div>
       <div id="demo-note" class="queue-box demo-note" hidden>
         <div><b>Демо-режим включён.</b> Фишки бесплатные — пополнение и вывод недоступны, настоящие коины не трогаются.</div>
-        <button class="btn btn-tonal btn-sm mt8" id="demo-faucet">+5000 демо-фишек</button>
+        <md-filled-tonal-button class="btn btn-tonal btn-sm mt8" id="demo-faucet">+5000 демо-фишек</md-filled-tonal-button>
       </div>
       <div id="queue-box" class="queue-box" hidden></div>
       <h2 class="section-title">Лимиты</h2>
       <div class="limit-card" id="limit-card"></div>
       <div id="mock-tools" class="mock-tools" hidden>
-        <button class="btn btn-tonal" id="faucet">Демо: +1000 коинов</button>
+        <md-filled-tonal-button class="btn btn-tonal" id="faucet">Демо: +1000 коинов</md-filled-tonal-button>
       </div>
     </section>
 
@@ -211,20 +208,20 @@
           <span class="menu-main"><b>Оформление</b><small>Цвета, анимации, плотность</small></span>
           <span class="menu-arrow">›</span>
         </button>
-        <button class="menu-item" id="pref-sound" role="switch" aria-checked="true">
+        <div class="menu-item" id="pref-sound" role="switch" aria-checked="true" tabindex="0">
           <span class="menu-main"><b>Звуки выигрыша</b></span>
-          <span class="switch"><i></i></span>
-        </button>
-        <button class="menu-item" id="pref-vibe" role="switch" aria-checked="true">
+          <md-switch id="pref-sound-switch" selected aria-label="Звуки выигрыша"></md-switch>
+        </div>
+        <div class="menu-item" id="pref-vibe" role="switch" aria-checked="true" tabindex="0">
           <span class="menu-main"><b>Вибрация</b></span>
-          <span class="switch"><i></i></span>
-        </button>
+          <md-switch id="pref-vibe-switch" selected aria-label="Вибрация"></md-switch>
+        </div>
       </div>
       <h2 class="section-title">Ответственная игра</h2>
       <div class="fair-card">
         <p>18+. Виртуальные коины, не деньги. Играй ответственно и делай паузы.</p>
-        <button class="btn btn-outline" id="self-exclude">Самоисключение на 24 часа</button>
-        <button class="btn btn-danger" id="logout">Выйти</button>
+        <md-outlined-button class="btn btn-outline" id="self-exclude">Самоисключение на 24 часа</md-outlined-button>
+        <md-filled-button class="btn btn-danger" id="logout" style="--md-filled-button-container-color:var(--md-sys-color-error-container);--md-filled-button-label-text-color:var(--md-sys-color-on-error-container)">Выйти</md-filled-button>
       </div>
     </section>
 
@@ -233,19 +230,19 @@
       <div class="stat-grid" id="admin-overview"></div>
       <div class="sheet-note" id="admin-updated" aria-live="polite"></div>
       <div class="row" style="gap:8px;margin:4px 0 6px;flex-wrap:wrap">
-        <button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</button>
-        <button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</button>
+        <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</md-filled-tonal-button>
+        <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</md-filled-tonal-button>
       </div>
       <div class="row" style="gap:8px;margin:0 0 6px;flex-wrap:wrap">
-        <input class="input" id="admin-pause-text" type="text" maxlength="120" placeholder="Текст паузы (необязательно)" aria-label="Текст паузы" style="flex:1;min-width:160px">
-        <button class="btn btn-danger btn-sm" id="admin-pause">Пауза казино</button>
+        <md-outlined-text-field id="admin-pause-text" label="Текст паузы (необязательно)" maxlength="120" style="flex:1;min-width:160px"></md-outlined-text-field>
+        <md-filled-button class="btn btn-danger btn-sm" id="admin-pause" style="--md-filled-button-container-color:var(--md-sys-color-error-container);--md-filled-button-label-text-color:var(--md-sys-color-on-error-container)">Пауза казино</md-filled-button>
       </div>
       <h2 class="section-title">Оборот по дням</h2>
       <div class="admin-chart" id="admin-chart"></div>
       <h2 class="section-title">Топ игроков по обороту</h2>
       <div class="list" id="admin-top"></div>
       <h2 class="section-title">Пользователи</h2>
-      <input class="input" id="admin-search" type="search" placeholder="Поиск по нику, @handle или UID" aria-label="Поиск пользователей">
+      <md-outlined-text-field id="admin-search" type="search" label="Поиск по нику, @handle или UID" style="width:100%"></md-outlined-text-field>
       <div class="list" id="admin-users" style="margin-top:10px"></div>
       <h2 class="section-title">Депозиты</h2>
       <div class="list" id="admin-deposits"></div>
@@ -255,10 +252,10 @@
           <option value="chips">Фишки (можно вывести)</option>
           <option value="bonus">Бонус (только играть)</option>
         </select>
-        <input class="input" id="admin-promo-amount" type="number" inputmode="numeric" placeholder="Сумма" aria-label="Сумма" style="width:110px">
-        <input class="input" id="admin-promo-uses" type="number" inputmode="numeric" placeholder="Использований" aria-label="Использований" style="width:140px">
-        <input class="input" id="admin-promo-days" type="number" inputmode="numeric" placeholder="Дней" aria-label="Срок в днях" style="width:90px">
-        <button class="btn btn-primary btn-sm" id="admin-promo-create">Создать</button>
+        <md-outlined-text-field id="admin-promo-amount" type="number" inputmode="numeric" label="Сумма" style="width:110px"></md-outlined-text-field>
+        <md-outlined-text-field id="admin-promo-uses" type="number" inputmode="numeric" label="Использований" style="width:140px"></md-outlined-text-field>
+        <md-outlined-text-field id="admin-promo-days" type="number" inputmode="numeric" label="Дней" style="width:90px"></md-outlined-text-field>
+        <md-filled-button class="btn btn-primary btn-sm" id="admin-promo-create">Создать</md-filled-button>
       </div>
       <div id="admin-promo-result" class="promo-created" hidden></div>
       <div class="list" id="admin-promos"></div>
@@ -292,7 +289,7 @@
 
     <section class="tab" id="tab-fair" hidden>
       <div class="subhead">
-        <button class="iconbtn" id="fair-back" aria-label="Назад в профиль"><svg><use href="#i-back"/></svg></button>
+        <md-icon-button class="iconbtn" id="fair-back" aria-label="Назад в профиль"><svg><use href="#i-back"/></svg></md-icon-button>
         <div>
           <h2>Честная игра</h2>
           <p>Проверяемая математика каждого раунда</p>
@@ -300,34 +297,34 @@
       </div>
       <div class="fair-card">
         <p>Каждый раунд считается из серверного и клиентского зерна. Серверный seed показывается после расчёта, хеш — до него.</p>
-        <div class="textfield">
-          <input id="client-seed" class="input" maxlength="64" autocomplete="off" placeholder=" ">
-          <label for="client-seed">Клиентский seed</label>
-        </div>
-        <button class="btn btn-tonal" id="save-seed">Сохранить seed</button>
+        <md-outlined-text-field id="client-seed" label="Клиентский seed" maxlength="64" autocomplete="off" style="width:100%;margin-bottom:10px"></md-outlined-text-field>
+        <md-filled-tonal-button class="btn btn-tonal" id="save-seed">Сохранить seed</md-filled-tonal-button>
       </div>
       <div id="fair-last" class="fair-card"></div>
       <div class="fair-card">
         <div class="fair-title">Проверить раунд</div>
         <p class="fine">Выбери последний расчёт и сверь результат в браузере.</p>
-        <button class="btn btn-outline" id="verify-last">Пересчитать последний раунд</button>
+        <md-outlined-button class="btn btn-outline" id="verify-last">Пересчитать последний раунд</md-outlined-button>
         <div id="verify-out" class="verify-out"></div>
       </div>
     </section>
   </main>
 
-  <nav class="bottomnav">
-    <button class="navbtn active" data-tab="games" aria-current="page"><svg><use href="#i-slots"/></svg><span>Играть</span></button>
-    <button class="navbtn" data-tab="wallet"><svg><use href="#i-wallet"/></svg><span>Кошелёк</span></button>
-    <button class="navbtn" data-tab="social"><svg><use href="#i-users"/></svg><span>Социум</span></button>
-    <button class="navbtn" data-tab="profile"><svg><use href="#i-user"/></svg><span>Профиль</span></button>
-    <button class="navbtn" data-tab="admin" hidden><svg><use href="#i-shield"/></svg><span>Админ</span></button>
+  <nav class="bottomnav" aria-label="Основная навигация">
+    <div class="navpill">
+      <button type="button" class="navbtn active" data-tab="games" aria-current="page" aria-label="Играть" title="Играть"><svg><use href="#i-slots"/></svg></button>
+      <button type="button" class="navbtn" data-tab="wallet" aria-label="Кошелёк" title="Кошелёк"><svg><use href="#i-wallet"/></svg></button>
+      <button type="button" class="navbtn" data-tab="social" aria-label="Социум" title="Социум"><svg><use href="#i-users"/></svg></button>
+      <button type="button" class="navbtn" data-tab="profile" aria-label="Профиль" title="Профиль"><svg><use href="#i-user"/></svg></button>
+      <button type="button" class="navbtn" data-tab="admin" aria-label="Админ" title="Админ" hidden><svg><use href="#i-shield"/></svg></button>
+      <md-fab class="navfab" id="nav-fab" aria-label="Пополнить баланс"><svg slot="icon"><use href="#i-plus"/></svg></md-fab>
+    </div>
   </nav>
 </div>
 
 <section id="game" class="game-screen" hidden>
   <header class="gamebar">
-    <button class="iconbtn" id="game-back" aria-label="Назад к играм"><svg><use href="#i-back"/></svg></button>
+    <md-icon-button class="iconbtn" id="game-back" aria-label="Назад к играм"><svg><use href="#i-back"/></svg></md-icon-button>
     <div class="game-title" id="game-title"></div>
     <span class="demo-badge" id="game-demo-badge" hidden>ДЕМО</span>
     <div class="game-balance"><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
@@ -341,12 +338,13 @@
     <div class="sheet-handle"></div>
     <div class="sheet-head">
       <h3 id="sheet-title"></h3>
-      <button class="iconbtn sheet-close" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+      <md-icon-button class="iconbtn sheet-close" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></md-icon-button>
     </div>
     <div id="sheet-body"></div>
   </div>
 </div>
 
-<script src="/app.js?v=3"></script>
+<script src="/md.js?v=1"></script>
+<script src="/app.js?v=4"></script>
 </body>
 </html>

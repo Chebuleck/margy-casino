@@ -2479,7 +2479,7 @@ export default {
     if ((response.headers.get("Content-Type") || "").includes("text/html") && !response.headers.has("Content-Security-Policy")) {
       headers.set(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
+        "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
       );
     }
     return new Response(response.body, { status: response.status, headers });
