@@ -3,4 +3,4 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Frame-Options: DENY
-  Content-Security-Policy: default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz
+  Content-Security-Policy: default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz

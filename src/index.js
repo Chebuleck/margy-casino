@@ -1210,7 +1210,8 @@ async function handlePromoRedeem(env, user, body) {
       ).bind(randomId(), user.id, -promo.amount, promo.id, "Промокод фишками", t, `promo:${promo.id}:${user.id}`),
     ]);
   }
-  return statePayload(env, user);
+  const payload = await statePayload(env, user);
+  return { ...payload, promo: { type: promo.type, amount: promo.amount } };
 }
 
 async function handleDeposit(env, user, body) {
@@ -2479,7 +2480,7 @@ export default {
     if ((response.headers.get("Content-Type") || "").includes("text/html") && !response.headers.has("Content-Security-Policy")) {
       headers.set(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
+        "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
       );
     }
     return new Response(response.body, { status: response.status, headers });

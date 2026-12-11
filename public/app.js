@@ -238,17 +238,77 @@ async function shareWin(title, amount, sub) {
   x.font = "600 40px system-ui, sans-serif";
   x.fillText("casino.sloty67.workers.dev", 540, 1010);
   const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-  if (!blob) return;
-  const file = new File([blob], "sloty67-win.png", { type: "image/png" });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: "Слоты 67" }); } catch {}
+  const text = `${String(title || "Выигрыш")}: ${amount}\n${sub || ""}\nИграй в «Слоты 67»: ${location.origin}/`;
+  if (!blob) {
+    if (await copyText(text)) toast("Текст победы скопирован");
     return;
   }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = "sloty67-win.png";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const file = new File([blob], "sloty67-win.png", { type: "image/png" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Слоты 67", text });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+  }
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: "Слоты 67", text, url: location.origin + "/" });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return;
+  }
+  if (isAndroidWebView()) {
+    // Android WebView: no share API and blob downloads go nowhere — show the
+    // generated card in a sheet with a copy button instead.
+    const url = URL.createObjectURL(blob);
+    openSheet(
+      "Поделиться победой",
+      `<img class="share-preview" src="${url}" alt="Картинка победы"><p class="share-text">${escapeHtml(text)}</p><md-filled-tonal-button class="btn btn-tonal btn-sm" id="share-copy-btn">Копировать текст</md-filled-tonal-button>`
+    );
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    $("#share-copy-btn")?.addEventListener("click", async () => {
+      toast((await copyText(text)) ? "Текст победы скопирован" : "Зажми текст выше и скопируй вручную");
+    });
+    return;
+  }
+  let downloaded = false;
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "sloty67-win.png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    downloaded = true;
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  } catch {}
+  const copied = await copyText(text);
+  toast(downloaded && copied ? "Картинка скачана, текст скопирован" : downloaded ? "Картинка победы скачана" : copied ? "Текст победы скопирован" : "Не удалось поделиться");
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+function isAndroidWebView() {
+  return /; wv\)/.test(navigator.userAgent || "");
 }
 function applyRebet(game) {
   const last = loadLast(game);
@@ -2108,6 +2168,8 @@ function renderWallet() {
   if (wdBtn) wdBtn.disabled = !!d.demoMode;
   $("#wallet-coins").textContent = fmt(d.coins);
   $("#wallet-chips").textContent = fmt(d.chips);
+  const walletBonus = $("#wallet-bonus");
+  if (walletBonus) walletBonus.textContent = `67-фишки: ${fmt(d.bonusChips || 0)}`;
   const queued = (d.withdrawals || []).filter((w) => w.status === "queued" || w.status === "processing");
   const box = $("#queue-box");
   if (queued.length) {
@@ -2313,6 +2375,8 @@ function renderProfile() {
   $("#profile-name").textContent = user.nickname || "Игрок";
   $("#profile-handle").textContent = user.handle ? `@${user.handle}` : "";
   $("#profile-chips").textContent = fmt(S.data.chips);
+  const profileBonus = $("#profile-bonus");
+  if (profileBonus) profileBonus.textContent = `67-фишки: ${fmt(S.data.bonusChips || 0)}`;
   $("#profile-coins").textContent = fmt(S.data.coins);
   const avatar = $("#profile-avatar");
   const avatarUrl = /^https?:\/\//.test(user.avatar || "") ? escapeAttr(user.avatar) : "";
@@ -2700,7 +2764,8 @@ $("#promo-use").addEventListener("click", async () => {
     const data = await api("/api/wallet/promo", { code });
     apply(data);
     $("#promo-code").value = "";
-    toast("Промокод активирован");
+    const p = data.promo || {};
+    toast(p.amount ? `Промокод активирован: +${fmt(p.amount)} ${p.type === "bonus" ? "бонусных 67-фишек" : "фишек"}` : "Промокод активирован");
   } catch (error) {
     toast(error.message);
   }
