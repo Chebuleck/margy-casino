@@ -1192,8 +1192,22 @@ async function handlePromoRedeem(env, user, body) {
     nowSec()
   );
   if (!promo) throw new HttpError("Промокод не найден, истёк или закончился", 400);
-  await ensureWallet(env, user.id);
   const t = nowSec();
+  // One redemption per account: claim the (promo_id, user_id) row atomically.
+  // INSERT OR IGNORE loses the race for a repeat redeem (changes = 0); the
+  // global used_count increment above is then rolled back.
+  const claim = await q.run(
+    env.DB,
+    "INSERT OR IGNORE INTO promo_redemptions (promo_id, user_id, created_at) VALUES (?, ?, ?)",
+    promo.id,
+    user.id,
+    t
+  );
+  if (!claim.meta || claim.meta.changes !== 1) {
+    await q.run(env.DB, "UPDATE promo_codes SET used_count = used_count - 1 WHERE id = ?", promo.id);
+    throw new HttpError("Промокод уже активирован этим аккаунтом", 400);
+  }
+  await ensureWallet(env, user.id);
   if (promo.type === "bonus") {
     await env.DB.batch([
       env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
@@ -2335,6 +2349,9 @@ async function ensureSchema(env) {
     "ALTER TABLE wallets ADD COLUMN bonus_chips INTEGER DEFAULT 0",
     "ALTER TABLE rounds ADD COLUMN bonus_used INTEGER DEFAULT 0",
     "CREATE TABLE IF NOT EXISTS promo_codes (id TEXT PRIMARY KEY, code_hash TEXT UNIQUE NOT NULL, type TEXT NOT NULL, amount INTEGER NOT NULL, max_uses INTEGER NOT NULL DEFAULT 1, used_count INTEGER DEFAULT 0, expires_at INTEGER NOT NULL, active INTEGER DEFAULT 1, created_by TEXT DEFAULT '', created_at INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS promo_redemptions (promo_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (promo_id, user_id))",
+    // Backfill: every past promo credit left a ledger row with idem 'promo:<promoId36>:<userId36>'.
+    "INSERT OR IGNORE INTO promo_redemptions (promo_id, user_id, created_at) SELECT substr(idem, 7, 36), substr(idem, -36), created_at FROM ledger WHERE kind = 'promo' AND idem LIKE 'promo:%' AND length(idem) = 79",
     "CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS auth_tickets (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL, code_hash TEXT DEFAULT '')",
     "ALTER TABLE auth_tickets ADD COLUMN code_hash TEXT DEFAULT ''",

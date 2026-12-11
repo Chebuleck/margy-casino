@@ -522,6 +522,26 @@ test("promo codes: chips type withdrawable, bonus type wagered first", async () 
   close();
 });
 
+test("promo codes: same user cannot redeem twice even with uses left", async () => {
+  const { env, alice, bob, close } = await setup({ ADMIN_UIDS: "mock:boss" });
+  const boss = new Client(undefined, env);
+  await boss.get("/api/mock/login?user=boss");
+  const created = await boss.post("/api/admin/action", { action: "promo-create", type: "bonus", amount: 100, maxUses: 5, expiresDays: 1 });
+  assert.equal(created.status, 200);
+  const first = await alice.post("/api/wallet/promo", { code: created.data.code });
+  assert.equal(first.status, 200);
+  assert.equal(first.data.bonusChips, 100);
+  assert.equal(first.data.promo.amount, 100);
+  const second = await alice.post("/api/wallet/promo", { code: created.data.code });
+  assert.equal(second.status, 400);
+  const state = await alice.get("/api/state");
+  assert.equal(state.data.bonusChips, 100);
+  const bobRedeem = await bob.post("/api/wallet/promo", { code: created.data.code });
+  assert.equal(bobRedeem.status, 200);
+  assert.equal(bobRedeem.data.bonusChips, 100);
+  close();
+});
+
 test("public player profile exposes stats without balances", async () => {
   const { alice, bob, close } = await setup();
   const bobState = await bob.get("/api/state");

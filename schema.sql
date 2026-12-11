@@ -170,3 +170,10 @@ CREATE TABLE IF NOT EXISTS promo_codes (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_promos_exp ON promo_codes(expires_at);
+
+CREATE TABLE IF NOT EXISTS promo_redemptions (
+  promo_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (promo_id, user_id)
+);
