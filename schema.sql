@@ -97,7 +97,9 @@ CREATE TABLE IF NOT EXISTS app (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   budget_local INTEGER DEFAULT 0,
   budget_cached INTEGER DEFAULT 0,
-  budget_at INTEGER DEFAULT 0
+  budget_at INTEGER DEFAULT 0,
+  paused INTEGER DEFAULT 0,
+  pause_text TEXT DEFAULT ''
 );
 INSERT OR IGNORE INTO app (id, budget_local) VALUES (1, 0);
 

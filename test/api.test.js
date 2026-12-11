@@ -262,6 +262,17 @@ test("admin panel is restricted to the configured Margy UID", async () => {
   await boss.post("/api/admin/action", { action: "self-exclude", userId: me.id, days: 0 });
   const after = await boss.get("/api/admin/panel");
   assert.ok(after.data.admin.actions.length >= 3);
+  assert.ok(Array.isArray(after.data.admin.overview.series));
+  assert.ok(Array.isArray(after.data.admin.overview.topPlayers));
+  await boss.post("/api/admin/action", { action: "pause", paused: true, text: "Технические работы" });
+  const pausedState = await boss.get("/api/state");
+  assert.equal(pausedState.data.config.paused, true);
+  assert.equal(pausedState.data.config.pauseText, "Технические работы");
+  const blockedBet = await boss.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "adm-paused-bet" });
+  assert.equal(blockedBet.status, 503);
+  await boss.post("/api/admin/action", { action: "pause", paused: false, text: "" });
+  const resumed = await boss.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "adm-resumed-bet" });
+  assert.equal(resumed.status, 200);
   close();
 });
 

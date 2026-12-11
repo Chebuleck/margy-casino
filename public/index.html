@@ -75,6 +75,7 @@
         </div>
         <button class="btn btn-tonal" id="hero-deposit">Пополнить</button>
       </div>
+      <div class="pause-banner" id="pause-banner" hidden></div>
       <h2 class="section-title">Столы</h2>
       <div class="game-grid" id="game-grid"></div>
       <div class="daily-card" id="daily-card"></div>
@@ -155,16 +156,41 @@
     <section class="tab" id="tab-admin" hidden>
       <h2 class="section-title">Админка</h2>
       <div class="stat-grid" id="admin-overview"></div>
-      <div class="row" style="gap:8px;margin:4px 0 6px">
+      <div class="row" style="gap:8px;margin:4px 0 6px;flex-wrap:wrap">
         <button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</button>
         <button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</button>
       </div>
+      <div class="row" style="gap:8px;margin:0 0 6px;flex-wrap:wrap">
+        <input class="input" id="admin-pause-text" type="text" maxlength="120" placeholder="Текст паузы (необязательно)" aria-label="Текст паузы" style="flex:1;min-width:160px">
+        <button class="btn btn-danger btn-sm" id="admin-pause">Пауза казино</button>
+      </div>
+      <h2 class="section-title">Оборот по дням</h2>
+      <div class="admin-chart" id="admin-chart"></div>
+      <h2 class="section-title">Топ игроков по обороту</h2>
+      <div class="list" id="admin-top"></div>
       <h2 class="section-title">Пользователи</h2>
       <input class="input" id="admin-search" type="search" placeholder="Поиск по нику, @handle или UID" aria-label="Поиск пользователей">
       <div class="list" id="admin-users" style="margin-top:10px"></div>
       <h2 class="section-title">Заявки на вывод</h2>
       <div class="list" id="admin-withdrawals"></div>
       <h2 class="section-title">Последние раунды</h2>
+      <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <select class="input" id="admin-round-game" aria-label="Фильтр по игре" style="flex:1;min-width:130px">
+          <option value="">Все игры</option>
+          <option value="crash">Crash</option>
+          <option value="dice">Dice</option>
+          <option value="mines">Mines</option>
+          <option value="slots">Slots</option>
+          <option value="roulette">Roulette</option>
+        </select>
+        <select class="input" id="admin-round-status" aria-label="Фильтр по статусу" style="flex:1;min-width:130px">
+          <option value="">Любой статус</option>
+          <option value="settled">Завершён</option>
+          <option value="running">Идёт</option>
+          <option value="busted">Краш</option>
+          <option value="cashed">Кэшаут</option>
+        </select>
+      </div>
       <div class="list" id="admin-rounds"></div>
       <h2 class="section-title">Журнал действий</h2>
       <div class="list" id="admin-actions"></div>

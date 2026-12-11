@@ -109,6 +109,11 @@ function apply(data) {
   renderGameGrid();
   renderDaily();
   renderLeaderboard();
+  const pauseBanner = $("#pause-banner");
+  if (pauseBanner && S.data.config) {
+    pauseBanner.hidden = !S.data.config.paused;
+    pauseBanner.textContent = S.data.config.pauseText || "Казино временно на паузе. Скоро продолжим.";
+  }
   if (S.tab === "wallet") renderWallet();
   if (S.tab === "history") renderHistory();
   if (S.tab === "profile") renderProfile();
@@ -178,8 +183,14 @@ let adminSearchTimer = 0;
 async function loadAdmin() {
   if (!S.data || !S.data.user || !S.data.user.isAdmin) return;
   const q = ($("#admin-search")?.value || "").trim();
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  const rg = $("#admin-round-game")?.value || "";
+  const rs = $("#admin-round-status")?.value || "";
+  if (rg) params.set("game", rg);
+  if (rs) params.set("status", rs);
   try {
-    const data = await api("/api/admin/panel" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+    const data = await api("/api/admin/panel" + (params.toString() ? `?${params}` : ""));
     renderAdmin(data.admin);
   } catch (error) {
     toast(error.message);
@@ -195,25 +206,58 @@ function adminAva(url) {
 function renderAdmin(admin) {
   if (!admin) return;
   const o = admin.overview;
+  S.adminPaused = !!o.paused;
+  const pauseBtn = $("#admin-pause");
+  if (pauseBtn) {
+    pauseBtn.textContent = o.paused ? "Снять паузу" : "Пауза казино";
+    pauseBtn.className = o.paused ? "btn btn-primary btn-sm" : "btn btn-danger btn-sm";
+  }
   $("#admin-overview").innerHTML = [
     ["Бюджет банка", `${fmt(o.budget)} M`],
     ["Свободный резерв", `${fmt(o.reserve)} M`],
     ["Доступно для ставок", `${fmt(o.available)} M`],
     ["Фишки игроков", fmt(o.chips)],
     ["В очереди", `${fmt(o.pending)} M · ${o.queue}`],
+    ["Игроков", fmt(o.users)],
+    ["Раундов сегодня", fmt(o.today.rounds || 0)],
+    ["Открыто раундов", fmt(o.openRounds || 0)],
     ["Оборот сегодня", `${fmt(o.today.wagered)} M`],
     ["Выиграно сегодня", `${fmt(o.today.won)} M`],
     ["Проиграно сегодня", `${fmt(o.today.lost)} M`],
+    ["Доход сегодня", `${fmt(o.today.profit || 0)} M`],
+    ["Комиссии сегодня", `${fmt(o.today.fees || 0)} M`],
+    ["Депозитов сегодня", `${fmt(o.today.deposits || 0)} · ${fmt(o.today.depositsTotal || 0)} M`],
+    ["Оборот всего", `${fmt(o.allTime ? o.allTime.wagered : 0)} M`],
+    ["Комиссии собрано", `${fmt(o.allTime ? o.allTime.feesCollected : 0)} M`],
     ["Комиссия сейчас", `${((o.feeBps || 0) / 100).toFixed(0)}%`],
+    ["Пауза", o.paused ? "ВКЛ" : "выкл"],
   ]
     .map(([k, v]) => `<div class="stat"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`)
     .join("");
+  const series = Array.isArray(o.series) ? o.series : [];
+  const maxW = Math.max(1, ...series.map((d) => d.wagered || 0));
+  $("#admin-chart").innerHTML = series.length
+    ? series
+        .map(
+          (d) =>
+            `<div class="bar-col" title="${escapeHtml(d.day)}: оборот ${fmt(d.wagered)} M, раундов ${fmt(d.rounds)}, доход ${fmt(d.lost - d.won)} M"><span class="bar-val">${fmt(d.wagered)}</span><div class="bar" style="height:${Math.max(4, Math.round(((d.wagered || 0) / maxW) * 72))}px"></div><span class="bar-lab">${escapeHtml(String(d.day).slice(5))}</span></div>`
+        )
+        .join("")
+    : `<div class="empty" style="width:100%">Данных по дням пока нет.</div>`;
+  $("#admin-top").innerHTML = Array.isArray(o.topPlayers) && o.topPlayers.length
+    ? o.topPlayers
+        .map(
+          (u, i) =>
+            `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${i + 1}. ${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>оборот ${fmt(u.wagered)} M · выиграл ${fmt(u.won)} · проиграл ${fmt(u.lost)}</small></span></div>`
+        )
+        .join("")
+    : `<div class="empty">Топ игроков пустой.</div>`;
   $("#admin-users").innerHTML = admin.users.length
     ? admin.users
         .map((u) => {
           const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
           const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
-          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-delta="100">+100</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-delta="-100">−100</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="0">Снять</button></span></div>`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${u.id}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="0">Снять</button></span></div>`;
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;
@@ -254,9 +298,14 @@ function renderAdmin(admin) {
   $$("#admin-users img, #admin-withdrawals img").forEach((img) => img.addEventListener("error", () => img.remove()));
 }
 
-async function adminAction(action, dataset) {
+async function adminAction(action, dataset, btnEl) {
   const body = { action };
   if (dataset.userId) body.userId = dataset.userId;
+  if (action === "chips" && btnEl) {
+    const input = btnEl.closest(".li-item")?.querySelector(".admin-delta");
+    const amount = Math.abs(Math.floor(Number(input?.value) || 0));
+    body.delta = (Number(dataset.sign) < 0 ? -1 : 1) * amount;
+  }
   if (dataset.delta !== undefined) body.delta = Number(dataset.delta);
   if (dataset.days !== undefined) body.days = Number(dataset.days);
   if (dataset.wid) body.withdrawalId = dataset.wid;
@@ -1790,8 +1839,24 @@ $("#mock-login").addEventListener("click", async () => {
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 $("#tab-admin").addEventListener("click", (event) => {
   const btn = event.target.closest("[data-admin-action]");
-  if (btn) adminAction(btn.dataset.adminAction, btn.dataset);
+  if (btn) adminAction(btn.dataset.adminAction, btn.dataset, btn);
 });
+$("#admin-pause").addEventListener("click", async () => {
+  try {
+    await api("/api/admin/action", {
+      action: "pause",
+      paused: !S.adminPaused,
+      text: ($("#admin-pause-text")?.value || "").trim(),
+    });
+    toast(S.adminPaused ? "Пауза снята" : "Казино на паузе");
+  } catch (error) {
+    toast(error.message);
+  }
+  try { apply(await api("/api/state")); } catch {}
+  loadAdmin();
+});
+$("#admin-round-game").addEventListener("change", loadAdmin);
+$("#admin-round-status").addEventListener("change", loadAdmin);
 $("#admin-search").addEventListener("input", () => {
   clearTimeout(adminSearchTimer);
   adminSearchTimer = setTimeout(loadAdmin, 300);

@@ -647,3 +647,12 @@ h1,h2,h3,p{margin:0}
 #admin-users .li-main b,#admin-withdrawals .li-main b,#admin-rounds .li-main b,#admin-actions .li-main b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #admin-users .li-main small,#admin-withdrawals .li-main small,#admin-rounds .li-main small,#admin-actions .li-main small{display:block;color:var(--faint);font-size:11px;margin-top:1px;line-height:1.45}
 body:has(.navbtn[data-tab="admin"]:not([hidden])) .navbtn{font-size:11px}
+.pause-banner{padding:14px 16px;border-radius:var(--radius);background:var(--error-container);color:var(--on-error-container);border:1px solid rgba(255,180,171,.35);font-weight:700;font-size:14px;line-height:1.45;margin-bottom:12px}
+.admin-chart{display:flex;align-items:flex-end;gap:6px;height:120px;padding:14px 12px 8px;border-radius:var(--radius);background:var(--surface-1);border:1px solid var(--outline-soft)}
+.admin-chart .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end;min-width:0}
+.admin-chart .bar{width:100%;max-width:34px;border-radius:6px 6px 0 0;background:var(--primary);min-height:3px}
+.admin-chart .bar-lab{font-size:9px;color:var(--faint);white-space:nowrap}
+.admin-chart .bar-val{font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap}
+.admin-delta{width:86px;padding:8px 10px;font-size:13px}
+.admin-filters select.input{appearance:auto}
+.li-main small{display:block}

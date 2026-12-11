@@ -622,6 +622,7 @@ async function statePayload(env, user, extra = {}) {
   const coins = await syncCoins(env, fresh, false);
   const wallet = await q.one(env.DB, "SELECT * FROM wallets WHERE user_id = ?", fresh.id);
   const reserve = await reserveState(env);
+  const appRowNow = await appRow(env);
   const day = await dailyLimit(env, fresh.id);
   const rounds = (await q.all(
     env.DB,
@@ -688,6 +689,8 @@ async function statePayload(env, user, extra = {}) {
       minWithdraw: cfg.minWithdraw,
       withdrawFeeBps: feeBps,
       withdrawFeeRefreshAt: feeRefreshAt(feeNow),
+      paused: !!(appRowNow && appRowNow.paused),
+      pauseText: (appRowNow && appRowNow.pause_text) || "",
       mock: cfg.mock,
     },
     user: {
@@ -761,17 +764,77 @@ async function handleAdminPanel(env, user, url) {
           "WHERE wd.status IN ('queued', 'processing', 'review') ORDER BY wd.created_at ASC LIMIT 30"
       )
     ).results || [];
-  const rounds =
+  const roundGame = String(url.searchParams.get("game") || "").trim().slice(0, 20);
+    const roundStatus = String(url.searchParams.get("status") || "").trim().slice(0, 20);
+    const rounds =
     (
       await q.all(
         env.DB,
         "SELECT r.id, r.game, r.bet, r.payout, r.status, r.created_at, u.handle, u.nickname " +
-          "FROM rounds r JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 15"
+          "FROM rounds r JOIN users u ON u.id = r.user_id " +
+          "WHERE (? = '' OR r.game = ?) AND (? = '' OR r.status = ?) ORDER BY r.created_at DESC LIMIT 25",
+        roundGame,
+        roundGame,
+        roundStatus,
+        roundStatus
       )
     ).results || [];
   const actions =
     (await q.all(env.DB, "SELECT actor_uid, action, target, details, created_at FROM admin_actions ORDER BY created_at DESC LIMIT 20")).results ||
     [];
+  const dayStart = Math.floor(nowSec() / 86400) * 86400;
+  const allTotals =
+    (await q.one(env.DB, "SELECT COALESCE(SUM(wagered), 0) AS wagered, COALESCE(SUM(won), 0) AS won, COALESCE(SUM(lost), 0) AS lost FROM limits")) || {
+      wagered: 0,
+      won: 0,
+      lost: 0,
+    };
+  const feesCollected =
+    (await q.one(env.DB, "SELECT COALESCE(SUM(fee), 0) AS total FROM withdrawals WHERE status = 'paid'")) || { total: 0 };
+  const feesToday =
+    (await q.one(
+      env.DB,
+      "SELECT COALESCE(SUM(fee), 0) AS total FROM withdrawals WHERE status = 'paid' AND paid_at >= ?",
+      dayStart
+    )) || { total: 0 };
+  const roundsToday =
+    (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE created_at >= ?", dayStart)) || { n: 0 };
+  const openRounds =
+    (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE status IN ('running', 'settling')")) || { n: 0 };
+  const depositsToday =
+    (await q.one(
+      env.DB,
+      "SELECT COUNT(*) AS n, COALESCE(SUM(coins), 0) AS total FROM deposits WHERE created_at >= ? AND status = 'done'",
+      dayStart
+    )) || { n: 0, total: 0 };
+  const seriesRows =
+    (
+      await q.all(
+        env.DB,
+        "SELECT day, COALESCE(SUM(wagered), 0) AS wagered, COALESCE(SUM(won), 0) AS won, COALESCE(SUM(lost), 0) AS lost FROM limits GROUP BY day ORDER BY day DESC LIMIT 14"
+      )
+    ).results || [];
+  const roundsByDay =
+    (
+      await q.all(
+        env.DB,
+        "SELECT strftime('%Y-%m-%d', created_at, 'unixepoch') AS day, COUNT(*) AS n FROM rounds GROUP BY day ORDER BY day DESC LIMIT 14"
+      )
+    ).results || [];
+  const roundsByDayMap = new Map(roundsByDay.map((r) => [r.day, r.n]));
+  const series = seriesRows
+    .map((r) => ({ day: r.day, wagered: r.wagered, won: r.won, lost: r.lost, rounds: roundsByDayMap.get(r.day) || 0 }))
+    .reverse();
+  const topPlayers =
+    (
+      await q.all(
+        env.DB,
+        "SELECT u.id, u.handle, u.nickname, u.avatar, COALESCE(SUM(l.wagered), 0) AS wagered, COALESCE(SUM(l.won), 0) AS won, COALESCE(SUM(l.lost), 0) AS lost " +
+          "FROM limits l JOIN users u ON u.id = l.user_id GROUP BY u.id ORDER BY wagered DESC LIMIT 10"
+      )
+    ).results || [];
+  const appNow = await appRow(env);
+  const profitToday = totals.lost - totals.won + (feesToday.total || 0);
   return json({
     ok: true,
     admin: {
@@ -779,7 +842,23 @@ async function handleAdminPanel(env, user, url) {
         ...reserve,
         users: usersCount,
         queue: queueCount,
-        today: { day, wagered: totals.wagered, won: totals.won, lost: totals.lost },
+        today: {
+          day,
+          wagered: totals.wagered,
+          won: totals.won,
+          lost: totals.lost,
+          rounds: roundsToday.n || 0,
+          profit: profitToday,
+          fees: feesToday.total || 0,
+          deposits: depositsToday.n || 0,
+          depositsTotal: depositsToday.total || 0,
+        },
+        allTime: { wagered: allTotals.wagered, won: allTotals.won, lost: allTotals.lost, feesCollected: feesCollected.total || 0 },
+        openRounds: openRounds.n || 0,
+        paused: !!(appNow && appNow.paused),
+        pauseText: (appNow && appNow.pause_text) || "",
+        series,
+        topPlayers,
         feeBps,
         feeRefreshAt: feeRefreshAt(),
         mock: cfg.mock,
@@ -811,6 +890,13 @@ async function adminFindUser(env, body) {
 async function handleAdminAction(env, user, body) {
   await requireAdmin(env, user);
   const action = String(body.action || "");
+  if (action === "pause") {
+    const paused = body.paused ? 1 : 0;
+    const text = String(body.text || "").trim().slice(0, 200);
+    await q.run(env.DB, "UPDATE app SET paused = ?, pause_text = ? WHERE id = 1", paused, text);
+    await auditAdmin(env, user, action, "app", { paused: !!paused, text });
+    return json({ ok: true });
+  }
   if (action === "sync-budget") {
     await syncBudget(env, true);
     await auditAdmin(env, user, action, "app", {});
@@ -1037,6 +1123,10 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
   const cfg = config(env);
   const amount = checkBet(env, user, bet);
   await checkDaily(env, user.id, amount);
+  const app = await appRow(env);
+  if (app && app.paused) {
+    throw new HttpError(app.pause_text || "Казино временно на паузе", 503, "paused");
+  }
   const cap = await availableCap(env, amount);
   const fair = await fairFor(env, user);
   const id = randomId();
