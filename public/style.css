@@ -115,7 +115,7 @@ a{color:inherit}
 h1,h2,h3,p{margin:0}
 [hidden]{display:none !important}
 
-.app{max-width:480px;margin:0 auto;padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+.app{max-width:480px;margin:0 auto;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 .topbar{
   position:sticky;top:0;z-index:20;
   display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -224,35 +224,37 @@ h1,h2,h3,p{margin:0}
 /* Floating pill navbar (M3 Expressive style): dark pill + raised FAB, md-navigation-tab inside */
 .bottomnav{
   position:fixed;left:0;right:0;bottom:0;z-index:30;pointer-events:none;
-  display:flex;justify-content:center;
-  padding:0 10px calc(10px + env(safe-area-inset-bottom));
+  display:flex;justify-content:center;align-items:center;gap:12px;
+  padding:0 16px calc(16px + env(safe-area-inset-bottom));
 }
 .navpill{
-  pointer-events:auto;display:flex;align-items:center;gap:2px;
-  width:100%;max-width:480px;padding:8px 10px 8px 14px;border-radius:999px;
+  pointer-events:auto;display:flex;align-items:center;gap:2px;box-sizing:border-box;
+  flex:1 1 auto;max-width:412px;height:56px;padding:8px;border-radius:999px;
   background:color-mix(in srgb,var(--md-sys-color-surface-container-highest) 92%,transparent);
   backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
   border:1px solid var(--outline-soft);
   box-shadow:0 14px 36px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06);
 }
 .navbtn{
-  flex:1 1 0;min-width:0;height:56px;border:0;background:none;cursor:pointer;
+  flex:1 1 0;min-width:0;height:40px;border:0;background:none;cursor:pointer;
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
   color:var(--on-surface-variant);font-size:11.5px;line-height:14px;font-weight:600;font-family:inherit;
   transition:color .2s var(--motion-ease);-webkit-tap-highlight-color:transparent;
 }
 .navbtn[hidden]{display:none!important}
-.navbtn svg{width:52px;height:32px;padding:5px 14px;box-sizing:border-box;border-radius:999px;transition:background .2s var(--motion-ease),color .2s var(--motion-ease)}
+.navbtn svg{width:48px;height:30px;padding:4px 12px;box-sizing:border-box;border-radius:999px;transition:background .2s var(--motion-ease),color .2s var(--motion-ease)}
 .navbtn.active{color:var(--on-surface)}
 .navbtn.active svg{background:var(--secondary-container);color:var(--on-secondary-container)}
 .navbtn:active svg{background:color-mix(in srgb,var(--on-surface) 12%,transparent)}
 .navbtn:focus-visible{outline:2px solid var(--primary);outline-offset:-2px;border-radius:999px}
 .navfab{
-  flex:0 0 auto;margin-left:8px;transform:translateY(-3px);
+  pointer-events:auto;flex:0 0 auto;height:56px;
   --md-fab-container-color:var(--primary);
   --md-fab-icon-color:var(--on-primary);
   --md-fab-hover-icon-color:var(--on-primary);
   --md-fab-pressed-icon-color:var(--on-primary);
+  --md-fab-container-shape:16px;
+  --md-fab-medium-container-shape:16px;
 }
 .navfab svg{width:24px;height:24px}
 /* md-* hosts: sane defaults + fallback look when components are not upgraded yet */
