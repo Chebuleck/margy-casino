@@ -225,6 +225,19 @@ test("daily leaderboard includes the current user", async () => {
   close();
 });
 
+test("small bankroll caps payouts and rejects uncovered bets", async () => {
+  const { alice, sqlite, close } = await setup();
+  sqlite.exec("UPDATE app SET budget_local = 30, budget_at = 9999999999 WHERE id = 1");
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "small-dep" });
+  const before = await alice.get("/api/state");
+  assert.equal(before.data.config.maxWin, 15);
+  const big = await alice.post("/api/games/slots", { bet: 100, idem: "small-big" });
+  assert.equal(big.status, 409);
+  const small = await alice.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "small-ok" });
+  assert.equal(small.status, 200);
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);

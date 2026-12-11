@@ -353,13 +353,17 @@ async function creditChips(env, userId, amount) {
   );
 }
 
-async function availableCap(env) {
+async function availableCap(env, bet) {
   const cfg = config(env);
   const state = await reserveState(env);
   if (state.available < cfg.minBet) {
     throw new HttpError("Банк казино временно не принимает ставки", 409, "reserve");
   }
-  return Math.min(cfg.maxWin, Math.floor(state.available));
+  const cap = Math.min(cfg.maxWin, Math.floor(state.available * 0.5));
+  if (cap < bet) {
+    throw new HttpError("Банк казино сейчас не покрывает такую ставку", 409, "reserve");
+  }
+  return cap;
 }
 
 function sanitizeRound(row) {
@@ -645,6 +649,7 @@ async function statePayload(env, user, extra = {}) {
   const myRank = day.wagered > 0
     ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
     : null;
+  const effectiveMaxWin = Math.max(0, Math.min(cfg.maxWin, Math.floor(reserve.available * 0.5)));
 
   return {
     ok: true,
@@ -653,7 +658,7 @@ async function statePayload(env, user, extra = {}) {
       minBet: cfg.minBet,
       maxBet: cfg.maxBet,
       dailyWager: cfg.dailyWager,
-      maxWin: cfg.maxWin,
+      maxWin: effectiveMaxWin,
       minDeposit: cfg.minDeposit,
       minWithdraw: cfg.minWithdraw,
       withdrawFeeBps: feeBps,
@@ -833,7 +838,7 @@ async function beginRound(env, user, game, bet, idem, extra = {}) {
   const cfg = config(env);
   const amount = checkBet(env, user, bet);
   await checkDaily(env, user.id, amount);
-  const cap = await availableCap(env);
+  const cap = await availableCap(env, amount);
   const fair = await fairFor(env, user);
   const id = randomId();
   const key = String(idem || "").slice(0, 80) || id;
