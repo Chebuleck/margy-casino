@@ -33,6 +33,7 @@ const S = {
   tab: "games",
   game: null,
   feeTimer: 0,
+  adminTimer: 0,
   dice: { bet: 20, target: 50, direction: "over", busy: false },
   crash: { id: null, startAt: 0, alive: false, timer: 0, poll: 0, raf: 0, point: 0, busy: false },
   mines: { bet: 20, mines: 3, round: null, busy: false },
@@ -223,6 +224,8 @@ async function loadAdmin() {
   try {
     const data = await api("/api/admin/panel" + (params.toString() ? `?${params}` : ""));
     renderAdmin(data.admin);
+    const upd = $("#admin-updated");
+    if (upd) upd.textContent = `Обновлено ${new Date().toLocaleTimeString("ru-RU")}`;
   } catch (error) {
     toast(error.message);
   }
@@ -260,6 +263,7 @@ function renderAdmin(admin) {
     ["В очереди", `${fmt(o.pending)} M · ${o.queue}`],
     ["Игроков", fmt(o.users)],
     ["Раундов сегодня", fmt(o.today.rounds || 0)],
+    ["Демо-раундов сегодня", fmt(o.today.demoRounds || 0)],
     ["Открыто раундов", fmt(o.openRounds || 0)],
     ["Оборот сегодня", `${fmt(o.today.wagered)} M`],
     ["Выиграно сегодня", `${fmt(o.today.won)} M`],
@@ -406,7 +410,13 @@ function setTab(tab) {
   $$(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
   document.documentElement.scrollTop = 0;
   document.body.scrollTop = 0;
-  if (tab === "admin") loadAdmin();
+  clearInterval(S.adminTimer);
+  if (tab === "admin") {
+    loadAdmin();
+    S.adminTimer = setInterval(() => {
+      if (S.tab === "admin" && document.visibilityState === "visible") loadAdmin();
+    }, 15000);
+  }
   if (tab === "wallet") renderWallet();
   if (tab === "history") renderHistory();
   if (tab === "profile") renderProfile();

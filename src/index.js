@@ -850,6 +850,8 @@ async function handleAdminPanel(env, user, url) {
     )) || { total: 0 };
   const roundsToday =
     (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE created_at >= ? AND (demo = 0 OR demo IS NULL)", dayStart)) || { n: 0 };
+  const demoRoundsToday =
+    (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE created_at >= ? AND demo = 1", dayStart)) || { n: 0 };
   const openRounds =
     (await q.one(env.DB, "SELECT COUNT(*) AS n FROM rounds WHERE status IN ('running', 'settling') AND (demo = 0 OR demo IS NULL)")) || { n: 0 };
   const depositsToday =
@@ -907,6 +909,7 @@ async function handleAdminPanel(env, user, url) {
           won: totals.won,
           lost: totals.lost,
           rounds: roundsToday.n || 0,
+          demoRounds: demoRoundsToday.n || 0,
           profit: profitToday,
           fees: feesToday.total || 0,
           deposits: depositsToday.n || 0,
