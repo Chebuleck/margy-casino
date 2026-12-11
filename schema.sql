@@ -108,6 +108,16 @@ CREATE TABLE IF NOT EXISTS rate_hits (
 );
 CREATE INDEX IF NOT EXISTS idx_rate_hits_reset ON rate_hits(reset_at);
 
+CREATE TABLE IF NOT EXISTS admin_actions (
+  id TEXT PRIMARY KEY,
+  actor_uid TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_actions_at ON admin_actions(created_at);
+
 CREATE TABLE IF NOT EXISTS limits (
   user_id TEXT NOT NULL,
   day TEXT NOT NULL,

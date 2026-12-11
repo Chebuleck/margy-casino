@@ -238,6 +238,33 @@ test("small bankroll caps payouts and rejects uncovered bets", async () => {
   close();
 });
 
+test("admin panel is restricted to the configured Margy UID", async () => {
+  const { env, alice, close } = await setup({ ADMIN_UIDS: "mock:boss" });
+  const forbidden = await alice.get("/api/admin/panel");
+  assert.equal(forbidden.status, 403);
+  const boss = new Client(undefined, env);
+  await boss.get("/api/mock/login?user=boss");
+  const bossState = await boss.get("/api/state");
+  assert.equal(bossState.data.user.isAdmin, true);
+  const aliceState = await alice.get("/api/state");
+  assert.equal(aliceState.data.user.isAdmin, false);
+  const panel = await boss.get("/api/admin/panel");
+  assert.equal(panel.status, 200);
+  assert.ok(panel.data.admin.overview.budget >= 100000);
+  const me = panel.data.admin.users.find((u) => u.handle === "boss");
+  assert.ok(me);
+  const grant = await boss.post("/api/admin/action", { action: "chips", userId: me.id, delta: 500 });
+  assert.equal(grant.status, 200);
+  assert.equal((await boss.get("/api/state")).data.chips, 500);
+  await boss.post("/api/admin/action", { action: "self-exclude", userId: me.id, days: 1 });
+  const blocked = await boss.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "adm-blocked" });
+  assert.equal(blocked.status, 403);
+  await boss.post("/api/admin/action", { action: "self-exclude", userId: me.id, days: 0 });
+  const after = await boss.get("/api/admin/panel");
+  assert.ok(after.data.admin.actions.length >= 3);
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);

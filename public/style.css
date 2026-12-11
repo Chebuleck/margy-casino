@@ -178,17 +178,17 @@ h1,h2,h3,p{margin:0}
 .bottomnav{
   position:fixed;bottom:0;left:50%;transform:translateX(-50%);
   width:100%;max-width:480px;z-index:30;
-  display:grid;grid-template-columns:repeat(4,1fr);
+  display:grid;grid-auto-flow:column;grid-auto-columns:1fr;
   padding:12px 8px calc(12px + env(safe-area-inset-bottom));
   background:rgba(17,26,20,.92);backdrop-filter:blur(18px);
   border-top:1px solid var(--outline-soft);
 }
 .navbtn{
   display:flex;flex-direction:column;align-items:center;gap:4px;min-height:56px;justify-content:center;
-  padding:0 2px;color:var(--on-surface-variant);font-size:12px;font-weight:600;
+  padding:0 2px;min-width:0;color:var(--on-surface-variant);font-size:12px;font-weight:600;
   transition:color .2s var(--motion-ease);
 }
-.navbtn svg{width:64px;height:32px;padding:5px 0;border-radius:999px;transition:background .2s var(--motion-ease)}
+.navbtn svg{width:min(64px,100%);height:32px;padding:5px 0;border-radius:999px;transition:background .2s var(--motion-ease)}
 .navbtn.active{color:var(--on-surface);background:transparent}
 .navbtn.active svg{background:var(--secondary-container);color:var(--on-secondary-container)}
 .navbtn:active{background:rgba(255,255,255,.05);border-radius:16px}
@@ -631,3 +631,19 @@ h1,h2,h3,p{margin:0}
 .boot-bar{width:150px;height:5px;border-radius:999px;background:var(--surface-3);overflow:hidden}
 .boot-bar i{display:block;width:40%;height:100%;border-radius:999px;background:var(--primary);animation:bootSlide 1.1s ease-in-out infinite}
 @keyframes bootSlide{0%{transform:translateX(-110%)}100%{transform:translateX(390%)}}
+
+.admin-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:168px}
+.admin-btns .btn{min-height:40px}
+#admin-users .li-item{align-items:flex-start;flex-wrap:wrap}
+#admin-users .admin-btns,#admin-withdrawals .admin-btns{flex-basis:100%;max-width:none;justify-content:flex-start;margin-top:8px}
+#admin-withdrawals .li-item{flex-wrap:wrap}
+#admin-users{max-height:440px;overflow-y:auto}
+#admin-withdrawals,#admin-rounds,#admin-actions{max-height:320px;overflow-y:auto}
+#admin-search{margin-top:2px}
+
+.li-ava{width:36px;height:36px;flex:0 0 auto;border-radius:50%;overflow:hidden;background:var(--surface-2);display:grid;place-items:center;color:var(--muted)}
+.li-ava img{width:100%;height:100%;object-fit:cover}
+.li-ava svg{width:20px;height:20px}
+#admin-users .li-main b,#admin-withdrawals .li-main b,#admin-rounds .li-main b,#admin-actions .li-main b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#admin-users .li-main small,#admin-withdrawals .li-main small,#admin-rounds .li-main small,#admin-actions .li-main small{display:block;color:var(--faint);font-size:11px;margin-top:1px;line-height:1.45}
+body:has(.navbtn[data-tab="admin"]:not([hidden])) .navbtn{font-size:11px}

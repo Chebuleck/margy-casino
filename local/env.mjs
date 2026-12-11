@@ -98,6 +98,7 @@ export function createEnv({ file = ":memory:", assetsDir = null, overrides = {},
     MAX_WIN: "2000",
     MIN_DEPOSIT: "50",
     MIN_WITHDRAW: "50",
+    ADMIN_UIDS: "",
     TOKEN_KEY: Buffer.alloc(32, 7).toString("base64"),
     ...overrides,
   };

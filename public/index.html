@@ -152,6 +152,24 @@
       </div>
     </section>
 
+    <section class="tab" id="tab-admin" hidden>
+      <h2 class="section-title">Админка</h2>
+      <div class="stat-grid" id="admin-overview"></div>
+      <div class="row" style="gap:8px;margin:4px 0 6px">
+        <button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</button>
+        <button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</button>
+      </div>
+      <h2 class="section-title">Пользователи</h2>
+      <input class="input" id="admin-search" type="search" placeholder="Поиск по нику, @handle или UID" aria-label="Поиск пользователей">
+      <div class="list" id="admin-users" style="margin-top:10px"></div>
+      <h2 class="section-title">Заявки на вывод</h2>
+      <div class="list" id="admin-withdrawals"></div>
+      <h2 class="section-title">Последние раунды</h2>
+      <div class="list" id="admin-rounds"></div>
+      <h2 class="section-title">Журнал действий</h2>
+      <div class="list" id="admin-actions"></div>
+    </section>
+
     <section class="tab" id="tab-fair" hidden>
       <div class="subhead">
         <button class="iconbtn" id="fair-back" aria-label="Назад в профиль"><svg><use href="#i-back"/></svg></button>
@@ -183,6 +201,7 @@
     <button class="navbtn" data-tab="wallet"><svg><use href="#i-wallet"/></svg><span>Кошелёк</span></button>
     <button class="navbtn" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button>
     <button class="navbtn" data-tab="profile"><svg><use href="#i-user"/></svg><span>Профиль</span></button>
+    <button class="navbtn" data-tab="admin" hidden><svg><use href="#i-shield"/></svg><span>Админ</span></button>
   </nav>
 </div>
 

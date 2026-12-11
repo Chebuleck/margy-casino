@@ -38,6 +38,10 @@ function config(env) {
     minWithdraw: num(env.MIN_WITHDRAW, 50),
     withdrawFeeBps: env.WITHDRAW_FEE_BPS === undefined ? null : num(env.WITHDRAW_FEE_BPS, 100),
     mock: env.MOCK_MARGY === "1",
+    adminUids: String(env.ADMIN_UIDS || "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
   };
 }
 
@@ -147,6 +151,27 @@ async function enforceRate(env, key, limit, windowSec = 60) {
   if ((row?.hits || 0) > limit) {
     throw new HttpError("Слишком много запросов. Подожди минуту.", 429, "rate_limited");
   }
+}
+
+function isAdmin(env, user) {
+  return !!user && config(env).adminUids.includes(String(user.margy_uid || ""));
+}
+
+async function requireAdmin(env, user) {
+  if (!isAdmin(env, user)) throw new HttpError("Доступ запрещён", 403, "forbidden");
+}
+
+async function auditAdmin(env, actor, action, target, details) {
+  await q.run(
+    env.DB,
+    "INSERT INTO admin_actions (id, actor_uid, action, target, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    randomId(),
+    String(actor.margy_uid || ""),
+    action,
+    String(target || ""),
+    JSON.stringify(details || {}).slice(0, 500),
+    nowSec()
+  );
 }
 
 async function ensureWallet(env, userId) {
@@ -673,6 +698,7 @@ async function statePayload(env, user, extra = {}) {
       badges,
       frame,
       font,
+      isAdmin: isAdmin(env, fresh),
       clientSeed: fresh.client_seed,
       selfExcludeUntil: fresh.self_exclude_until,
     },
@@ -693,6 +719,179 @@ async function handleState(env, user) {
   await syncBudget(env);
   await processQueue(env);
   return statePayload(env, user);
+}
+
+async function handleAdminPanel(env, user, url) {
+  await requireAdmin(env, user);
+  const cfg = config(env);
+  const feeBps = cfg.withdrawFeeBps ?? (await hourlyWithdrawFeeBps(env.TOKEN_KEY));
+  const reserve = await reserveState(env);
+  const day = dayKey();
+  const totals =
+    (await q.one(
+      env.DB,
+      "SELECT COALESCE(SUM(wagered), 0) AS wagered, COALESCE(SUM(won), 0) AS won, COALESCE(SUM(lost), 0) AS lost FROM limits WHERE day = ?",
+      day
+    )) || { wagered: 0, won: 0, lost: 0 };
+  const usersCount = (await q.one(env.DB, "SELECT COUNT(*) AS n FROM users")).n || 0;
+  const queueCount =
+    (await q.one(env.DB, "SELECT COUNT(*) AS n FROM withdrawals WHERE status IN ('queued', 'processing', 'review')")).n || 0;
+  const search = String(url.searchParams.get("q") || "").trim().slice(0, 40);
+  const like = "%" + search.replace(/[\\%_]/g, "\\$&") + "%";
+  const users =
+    (
+      await q.all(
+        env.DB,
+        "SELECT u.id, u.margy_uid, u.handle, u.nickname, u.avatar, u.mock, u.self_exclude_until, u.created_at, u.last_seen, u.coins, COALESCE(w.chips, 0) AS chips " +
+          "FROM users u LEFT JOIN wallets w ON w.user_id = u.id " +
+          "WHERE (? = '' OR u.handle LIKE ? ESCAPE '\\' OR u.nickname LIKE ? ESCAPE '\\' OR u.margy_uid LIKE ? ESCAPE '\\') " +
+          "ORDER BY u.last_seen DESC LIMIT 50",
+        search,
+        like,
+        like,
+        like
+      )
+    ).results || [];
+  const withdrawals =
+    (
+      await q.all(
+        env.DB,
+        "SELECT wd.id, wd.user_id, wd.chips, wd.fee, wd.coins, wd.status, wd.error, wd.created_at, wd.paid_at, u.handle, u.nickname " +
+          "FROM withdrawals wd JOIN users u ON u.id = wd.user_id " +
+          "WHERE wd.status IN ('queued', 'processing', 'review') ORDER BY wd.created_at ASC LIMIT 30"
+      )
+    ).results || [];
+  const rounds =
+    (
+      await q.all(
+        env.DB,
+        "SELECT r.id, r.game, r.bet, r.payout, r.status, r.created_at, u.handle, u.nickname " +
+          "FROM rounds r JOIN users u ON u.id = r.user_id ORDER BY r.created_at DESC LIMIT 15"
+      )
+    ).results || [];
+  const actions =
+    (await q.all(env.DB, "SELECT actor_uid, action, target, details, created_at FROM admin_actions ORDER BY created_at DESC LIMIT 20")).results ||
+    [];
+  return json({
+    ok: true,
+    admin: {
+      overview: {
+        ...reserve,
+        users: usersCount,
+        queue: queueCount,
+        today: { day, wagered: totals.wagered, won: totals.won, lost: totals.lost },
+        feeBps,
+        feeRefreshAt: feeRefreshAt(),
+        mock: cfg.mock,
+        limits: {
+          minBet: cfg.minBet,
+          maxBet: cfg.maxBet,
+          dailyWager: cfg.dailyWager,
+          maxWin: cfg.maxWin,
+          minDeposit: cfg.minDeposit,
+          minWithdraw: cfg.minWithdraw,
+        },
+      },
+      users,
+      withdrawals,
+      rounds,
+      actions,
+    },
+  });
+}
+
+async function adminFindUser(env, body) {
+  let row = null;
+  if (body.userId) row = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", String(body.userId));
+  else if (body.uid) row = await q.one(env.DB, "SELECT * FROM users WHERE margy_uid = ?", String(body.uid));
+  if (!row) throw new HttpError("Пользователь не найден", 404);
+  return row;
+}
+
+async function handleAdminAction(env, user, body) {
+  await requireAdmin(env, user);
+  const action = String(body.action || "");
+  if (action === "sync-budget") {
+    await syncBudget(env, true);
+    await auditAdmin(env, user, action, "app", {});
+    return json({ ok: true });
+  }
+  if (action === "process-queue") {
+    await processQueue(env);
+    await auditAdmin(env, user, action, "queue", {});
+    return json({ ok: true });
+  }
+  if (action === "chips") {
+    const target = await adminFindUser(env, body);
+    await ensureWallet(env, target.id);
+    const wallet = await q.one(env.DB, "SELECT chips FROM wallets WHERE user_id = ?", target.id);
+    const before = wallet ? wallet.chips : 0;
+    let after;
+    if (body.set !== undefined) {
+      after = Math.max(0, Math.floor(Number(body.set)) || 0);
+    } else {
+      after = Math.max(0, before + (Math.floor(Number(body.delta)) || 0));
+    }
+    await q.run(env.DB, "UPDATE wallets SET chips = ?, updated_at = ? WHERE user_id = ?", after, nowSec(), target.id);
+    await auditAdmin(env, user, action, target.id, { before, after, delta: body.delta, set: body.set });
+    return json({ ok: true });
+  }
+  if (action === "self-exclude") {
+    const target = await adminFindUser(env, body);
+    const days = Math.max(0, Math.min(365, Math.floor(Number(body.days) || 0)));
+    const until = days ? nowSec() + days * 86400 : 0;
+    await q.run(env.DB, "UPDATE users SET self_exclude_until = ? WHERE id = ?", until, target.id);
+    await auditAdmin(env, user, action, target.id, { days, until });
+    return json({ ok: true });
+  }
+  if (action === "withdraw-pay" || action === "withdraw-reject" || action === "withdraw-requeue") {
+    const id = String(body.withdrawalId || "");
+    const row = await q.one(env.DB, "SELECT * FROM withdrawals WHERE id = ?", id);
+    if (!row) throw new HttpError("Заявка не найдена", 404);
+    if (action === "withdraw-requeue") {
+      if (row.status !== "review") throw new HttpError("Заявку можно вернуть в очередь только из review", 409);
+      await q.run(env.DB, "UPDATE withdrawals SET status = 'queued', error = NULL WHERE id = ?", id);
+      await auditAdmin(env, user, action, id, {});
+      return json({ ok: true });
+    }
+    if (action === "withdraw-reject") {
+      const claimed = await q.run(
+        env.DB,
+        "UPDATE withdrawals SET status = 'rejected' WHERE id = ? AND status IN ('queued', 'review')",
+        id
+      );
+      if (!claimed.meta.changes) throw new HttpError("Заявку уже нельзя отклонить", 409);
+      await creditChips(env, row.user_id, row.chips);
+      await auditAdmin(env, user, action, id, { chips: row.chips });
+      return json({ ok: true });
+    }
+    const claimed = await q.run(
+      env.DB,
+      "UPDATE withdrawals SET status = 'processing' WHERE id = ? AND status IN ('queued', 'review')",
+      id
+    );
+    if (!claimed.meta.changes) throw new HttpError("Заявку уже обрабатывают или она закрыта", 409);
+    const owner = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", row.user_id);
+    try {
+      await coinGrant(env, owner, row.coins, `wd:${row.id}`);
+    } catch (error) {
+      await q.run(
+        env.DB,
+        "UPDATE withdrawals SET status = 'review', error = ? WHERE id = ?",
+        String(error.message || error).slice(0, 200),
+        id
+      );
+      throw new HttpError("Margy отклонил выплату: " + String(error.message || error).slice(0, 160), 502);
+    }
+    const t = nowSec();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE withdrawals SET status = 'paid', paid_at = ?, error = NULL WHERE id = ?").bind(t, id),
+      env.DB.prepare("UPDATE app SET budget_local = budget_local - ? WHERE id = 1").bind(row.coins),
+    ]);
+    await auditAdmin(env, user, action, id, { coins: row.coins });
+    return json({ ok: true });
+  }
+  throw new HttpError("Неизвестное действие админа", 400);
 }
 
 async function handleDeposit(env, user, body) {
@@ -1326,6 +1525,8 @@ async function route(request, env) {
     const body = method === "POST" ? await readJson(request) : {};
 
     if (path === "/api/state" && method === "GET") return json(await handleState(env, user));
+    if (path === "/api/admin/panel" && method === "GET") return handleAdminPanel(env, user, url);
+    if (path === "/api/admin/action" && method === "POST") return handleAdminAction(env, user, body);
     if (path === "/api/logout" && method === "POST") {
       const cookies = parseCookies(request);
       const hash = await sha256Hex(cookies.mc_session || "");

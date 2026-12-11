@@ -102,6 +102,8 @@ function scheduleFeeRefresh() {
 function apply(data) {
   if (!data || !data.ok) return;
   S.data = data;
+  const adminBtn = $('.navbtn[data-tab="admin"]');
+  if (adminBtn) adminBtn.hidden = !(data.user && data.user.isAdmin);
   scheduleFeeRefresh();
   renderBalances();
   renderGameGrid();
@@ -171,6 +173,102 @@ function renderLeaderboard() {
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
 
+let adminSearchTimer = 0;
+
+async function loadAdmin() {
+  if (!S.data || !S.data.user || !S.data.user.isAdmin) return;
+  const q = ($("#admin-search")?.value || "").trim();
+  try {
+    const data = await api("/api/admin/panel" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+    renderAdmin(data.admin);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+function adminAva(url) {
+  return /^https?:\/\//.test(url || "")
+    ? `<img src="${escapeAttr(url)}" alt="" loading="lazy">`
+    : `<svg><use href="#i-user"/></svg>`;
+}
+
+function renderAdmin(admin) {
+  if (!admin) return;
+  const o = admin.overview;
+  $("#admin-overview").innerHTML = [
+    ["Бюджет банка", `${fmt(o.budget)} M`],
+    ["Свободный резерв", `${fmt(o.reserve)} M`],
+    ["Доступно для ставок", `${fmt(o.available)} M`],
+    ["Фишки игроков", fmt(o.chips)],
+    ["В очереди", `${fmt(o.pending)} M · ${o.queue}`],
+    ["Оборот сегодня", `${fmt(o.today.wagered)} M`],
+    ["Выиграно сегодня", `${fmt(o.today.won)} M`],
+    ["Проиграно сегодня", `${fmt(o.today.lost)} M`],
+    ["Комиссия сейчас", `${((o.feeBps || 0) / 100).toFixed(0)}%`],
+  ]
+    .map(([k, v]) => `<div class="stat"><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`)
+    .join("");
+  $("#admin-users").innerHTML = admin.users.length
+    ? admin.users
+        .map((u) => {
+          const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
+          const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-delta="100">+100</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-delta="-100">−100</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="0">Снять</button></span></div>`;
+        })
+        .join("")
+    : `<div class="empty">Пользователи не найдены.</div>`;
+  $("#admin-withdrawals").innerHTML = admin.withdrawals.length
+    ? admin.withdrawals
+        .map((w) => {
+          const buttons = [
+            w.status === "queued" || w.status === "review"
+              ? `<button class="btn btn-primary btn-sm" data-admin-action="withdraw-pay" data-wid="${w.id}">Выплатить</button>`
+              : "",
+            w.status === "queued" || w.status === "review"
+              ? `<button class="btn btn-outline btn-sm" data-admin-action="withdraw-reject" data-wid="${w.id}">Отклонить</button>`
+              : "",
+            w.status === "review"
+              ? `<button class="btn btn-tonal btn-sm" data-admin-action="withdraw-requeue" data-wid="${w.id}">В очередь</button>`
+              : "",
+          ].join("");
+          return `<div class="li-item"><span class="li-main"><b>${escapeHtml(w.nickname || w.handle || "Игрок")}</b><small>${fmt(w.chips)} фишек → ${fmt(w.coins)} M · комиссия ${fmt(w.fee)} · ${escapeHtml(w.status)}${w.error ? ` · ${escapeHtml(w.error)}` : ""}</small></span><span class="admin-btns">${buttons}</span></div>`;
+        })
+        .join("")
+    : `<div class="empty">Активных заявок нет.</div>`;
+  $("#admin-rounds").innerHTML = admin.rounds.length
+    ? admin.rounds
+        .map(
+          (r) =>
+            `<div class="li-item"><span class="li-main"><b>${escapeHtml(r.game)}</b><small>${escapeHtml(r.nickname || r.handle || "")} · ставка ${fmt(r.bet)} → выплата ${fmt(r.payout)} · ${escapeHtml(r.status)} · ${timeText(r.created_at)}</small></span></div>`
+        )
+        .join("")
+    : `<div class="empty">Раундов ещё не было.</div>`;
+  $("#admin-actions").innerHTML = admin.actions.length
+    ? admin.actions
+        .map(
+          (a) =>
+            `<div class="li-item"><span class="li-main"><b>${escapeHtml(a.action)}</b><small>${escapeHtml(a.target)} · ${timeText(a.created_at)} · от ${escapeHtml(a.actor_uid)}</small></span></div>`
+        )
+        .join("")
+    : `<div class="empty">Действий пока нет.</div>`;
+  $$("#admin-users img, #admin-withdrawals img").forEach((img) => img.addEventListener("error", () => img.remove()));
+}
+
+async function adminAction(action, dataset) {
+  const body = { action };
+  if (dataset.userId) body.userId = dataset.userId;
+  if (dataset.delta !== undefined) body.delta = Number(dataset.delta);
+  if (dataset.days !== undefined) body.days = Number(dataset.days);
+  if (dataset.wid) body.withdrawalId = dataset.wid;
+  try {
+    await api("/api/admin/action", body);
+    toast("Готово");
+  } catch (error) {
+    toast(error.message);
+  }
+  await loadAdmin();
+}
+
 function setTab(tab) {
   S.tab = tab;
   const active = tab === "fair" ? "profile" : tab;
@@ -183,6 +281,7 @@ function setTab(tab) {
   $$(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
   document.documentElement.scrollTop = 0;
   document.body.scrollTop = 0;
+  if (tab === "admin") loadAdmin();
   if (tab === "wallet") renderWallet();
   if (tab === "history") renderHistory();
   if (tab === "profile") renderProfile();
@@ -1689,6 +1788,16 @@ $("#mock-login").addEventListener("click", async () => {
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#tab-admin").addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-admin-action]");
+  if (btn) adminAction(btn.dataset.adminAction, btn.dataset);
+});
+$("#admin-search").addEventListener("input", () => {
+  clearTimeout(adminSearchTimer);
+  adminSearchTimer = setTimeout(loadAdmin, 300);
+});
+$("#admin-sync").addEventListener("click", () => adminAction("sync-budget", {}));
+$("#admin-queue").addEventListener("click", () => adminAction("process-queue", {}));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("#sheet").hidden) closeSheet();
 });
