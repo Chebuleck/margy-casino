@@ -45,12 +45,18 @@ class ApiError extends Error {
 }
 
 async function api(path, body, method = "GET") {
-  const response = await fetch(path, {
-    method: body === undefined ? method : "POST",
-    credentials: "same-origin",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      method: body === undefined ? method : "POST",
+      credentials: "same-origin",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new ApiError("Нет соединения с сервером", 0);
+  }
   let data = null;
   try {
     data = await response.json();
@@ -90,6 +96,12 @@ function scheduleFeeRefresh() {
   clearTimeout(S.feeTimer);
   const at = S.data && S.data.config ? S.data.config.withdrawFeeRefreshAt : 0;
   if (!at) return;
+  if (at * 1000 <= Date.now()) {
+    S.feeStale = (S.feeStale || 0) + 1;
+    if (S.feeStale > 3) return;
+  } else {
+    S.feeStale = 0;
+  }
   const ms = Math.max(1500, at * 1000 - Date.now() + 1500);
   S.feeTimer = setTimeout(async () => {
     try {
@@ -148,7 +160,7 @@ function renderGameGrid() {
 
 function renderDaily() {
   if (!S.data) return;
-  const day = S.data.day;
+  const day = S.data.day || { wagered: 0, limit: (S.data.config && S.data.config.dailyWager) || 0 };
   const pct = day.limit ? Math.min(100, (day.wagered / day.limit) * 100) : 0;
   $("#daily-card").innerHTML = `
     <div style="display:flex;justify-content:space-between"><span>Дневной лимит ставок</span><b>${fmt(day.wagered)} / ${fmt(day.limit)}</b></div>
@@ -205,7 +217,16 @@ function adminAva(url) {
 
 function renderAdmin(admin) {
   if (!admin) return;
-  const o = admin.overview;
+  const o = admin.overview || {};
+  o.today = o.today || {};
+  o.allTime = o.allTime || {};
+  o.series = Array.isArray(o.series) ? o.series : [];
+  o.topPlayers = Array.isArray(o.topPlayers) ? o.topPlayers : [];
+  admin.users = Array.isArray(admin.users) ? admin.users : [];
+  admin.withdrawals = Array.isArray(admin.withdrawals) ? admin.withdrawals : [];
+  admin.rounds = Array.isArray(admin.rounds) ? admin.rounds : [];
+  admin.actions = Array.isArray(admin.actions) ? admin.actions : [];
+  admin.deposits = Array.isArray(admin.deposits) ? admin.deposits : [];
   S.adminPaused = !!o.paused;
   const pauseBtn = $("#admin-pause");
   if (pauseBtn) {
@@ -234,7 +255,7 @@ function renderAdmin(admin) {
   ]
     .map(([k, v]) => {
       const clickable = k.startsWith("Доступно для ставок");
-      return `<div class="stat${clickable ? " clickable" : ""}"${clickable ? ` data-admin-action="reserve-pct" data-pct="${o.reservePct || 50}" title="Нажми, чтобы изменить процент резерва" role="button" tabindex="0"` : ""}><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`;
+      return `<div class="stat${clickable ? " clickable" : ""}"${clickable ? ` data-admin-action="reserve-pct" data-pct="${Number(o.reservePct || 50)}" title="Нажми, чтобы изменить процент резерва" role="button" tabindex="0"` : ""}><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`;
     })
     .join("");
   const series = Array.isArray(o.series) ? o.series : [];
@@ -243,7 +264,7 @@ function renderAdmin(admin) {
     ? series
         .map(
           (d) =>
-            `<div class="bar-col" title="${escapeHtml(d.day)}: оборот ${fmt(d.wagered)} M, раундов ${fmt(d.rounds)}, доход ${fmt(d.lost - d.won)} M"><span class="bar-val">${fmt(d.wagered)}</span><div class="bar" style="height:${Math.max(4, Math.round(((d.wagered || 0) / maxW) * 72))}px"></div><span class="bar-lab">${escapeHtml(String(d.day).slice(5))}</span></div>`
+            `<div class="bar-col" title="${escapeAttr(d.day)}: оборот ${fmt(d.wagered)} M, раундов ${fmt(d.rounds)}, доход ${fmt(d.lost - d.won)} M"><span class="bar-val">${fmt(d.wagered)}</span><div class="bar" style="height:${Math.max(4, Math.round(((d.wagered || 0) / maxW) * 72))}px"></div><span class="bar-lab">${escapeHtml(String(d.day).slice(5))}</span></div>`
         )
         .join("")
     : `<div class="empty" style="width:100%">Данных по дням пока нет.</div>`;
@@ -260,22 +281,33 @@ function renderAdmin(admin) {
         .map((u) => {
           const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
           const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
-          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${u.id}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${u.id}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${u.id}" data-days="0">Снять</button></span></div>`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b>${escapeHtml(u.nickname || u.handle || "Игрок")}</b><small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</button><button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</button><button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</button></span></div>`;
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;
+  const depBox = $("#admin-deposits");
+  if (depBox) {
+    depBox.innerHTML = admin.deposits.length
+      ? admin.deposits
+          .map((d) => {
+            const review = d.status === "review" || d.status === "pending";
+            return `<div class="li-item"><span class="li-ava">${adminAva(d.avatar)}</span><span class="li-main"><b>${escapeHtml(d.nickname || d.handle || "Игрок")}</b><small>${fmt(d.coins)} M · ${escapeHtml(d.status)} · ${timeText(d.created_at)}</small></span>${review ? `<span class="admin-btns"><button class="btn btn-primary btn-sm" data-admin-action="deposit-paid" data-dep="${escapeAttr(d.id)}">Зачислить</button><button class="btn btn-outline btn-sm" data-admin-action="deposit-failed" data-dep="${escapeAttr(d.id)}">Отклонить</button></span>` : ""}</div>`;
+          })
+          .join("")
+      : `<div class="empty">Депозитов пока нет.</div>`;
+  }
   $("#admin-withdrawals").innerHTML = admin.withdrawals.length
     ? admin.withdrawals
         .map((w) => {
           const buttons = [
             w.status === "queued" || w.status === "review"
-              ? `<button class="btn btn-primary btn-sm" data-admin-action="withdraw-pay" data-wid="${w.id}">Выплатить</button>`
+              ? `<button class="btn btn-primary btn-sm" data-admin-action="withdraw-pay" data-wid="${escapeAttr(w.id)}">Выплатить</button>`
               : "",
             w.status === "queued" || w.status === "review"
-              ? `<button class="btn btn-outline btn-sm" data-admin-action="withdraw-reject" data-wid="${w.id}">Отклонить</button>`
+              ? `<button class="btn btn-outline btn-sm" data-admin-action="withdraw-reject" data-wid="${escapeAttr(w.id)}">Отклонить</button>`
               : "",
             w.status === "review"
-              ? `<button class="btn btn-tonal btn-sm" data-admin-action="withdraw-requeue" data-wid="${w.id}">В очередь</button>`
+              ? `<button class="btn btn-tonal btn-sm" data-admin-action="withdraw-requeue" data-wid="${escapeAttr(w.id)}">В очередь</button>`
               : "",
           ].join("");
           return `<div class="li-item"><span class="li-main"><b>${escapeHtml(w.nickname || w.handle || "Игрок")}</b><small>${fmt(w.chips)} фишек → ${fmt(w.coins)} M · комиссия ${fmt(w.fee)} · ${escapeHtml(w.status)}${w.error ? ` · ${escapeHtml(w.error)}` : ""}</small></span><span class="admin-btns">${buttons}</span></div>`;
@@ -305,7 +337,11 @@ async function adminAction(action, dataset, btnEl) {
   if (action === "reserve-pct") {
     const raw = prompt("Какой процент свободного резерва доступен для ставок? (1–100)", String(dataset.pct || 50));
     if (raw === null) return;
-    const pct = Math.max(1, Math.min(100, Math.floor(Number(raw) || 50)));
+    if (!raw.trim() || !Number.isFinite(Number(raw))) {
+      toast("Введи число от 1 до 100");
+      return;
+    }
+    const pct = Math.max(1, Math.min(100, Math.floor(Number(raw))));
     try {
       await api("/api/admin/action", { action: "reserve-pct", pct });
       toast(`Доступно ${pct}% резерва`);
@@ -326,11 +362,15 @@ async function adminAction(action, dataset, btnEl) {
   if (dataset.delta !== undefined) body.delta = Number(dataset.delta);
   if (dataset.days !== undefined) body.days = Number(dataset.days);
   if (dataset.wid) body.withdrawalId = dataset.wid;
+  if (dataset.dep) body.depositId = dataset.dep;
+  if (btnEl) btnEl.disabled = true;
   try {
     await api("/api/admin/action", body);
     toast("Готово");
   } catch (error) {
     toast(error.message);
+  } finally {
+    if (btnEl && btnEl.isConnected) btnEl.disabled = false;
   }
   await loadAdmin();
 }
@@ -367,6 +407,8 @@ function openGame(id) {
 function closeGame() {
   cancelRouletteAnimation();
   stopCrash();
+  clearInterval(S.dice.timer);
+  clearInterval(S.slots.timer);
   $("#game").hidden = true;
   S.game = null;
 }
@@ -505,13 +547,13 @@ function renderDice() {
     face.classList.remove("win", "lose");
     face.classList.add("rolling");
     if (marker) marker.hidden = true;
-    const tick = setInterval(() => (value.textContent = (Math.random() * 100).toFixed(2)), 60);
+    S.dice.timer = setInterval(() => (value.textContent = (Math.random() * 100).toFixed(2)), 60);
     try {
       const [data] = await Promise.all([
         api("/api/games/dice", { bet: d.bet, target: d.target, direction: d.direction, idem: crypto.randomUUID() }),
         sleep(650),
       ]);
-      clearInterval(tick);
+      clearInterval(S.dice.timer);
       face.classList.remove("rolling");
       apply(data);
       const round = data.round;
@@ -524,12 +566,12 @@ function renderDice() {
       }
       const banner = $("#dice-banner", body);
       if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.roll} ${d.direction === "over" ? ">" : "<"} ${d.target} · ${round.result.multiplier.toFixed(2)}x</div></div>`;
+        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)} · ${Number(round.result.multiplier).toFixed(2)}x</div></div>`;
       } else {
-        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">${round.result.roll} ${d.direction === "over" ? ">" : "<"} ${d.target}</div></div>`;
+        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)}</div></div>`;
       }
     } catch (error) {
-      clearInterval(tick);
+      clearInterval(S.dice.timer);
       face.classList.remove("rolling");
       if (marker) marker.hidden = true;
       toast(error.message);
@@ -703,10 +745,16 @@ function startCrashUi() {
   S.crash.raf = requestAnimationFrame(tick);
   const poll = async () => {
     if (!S.crash.alive || !S.crash.id) return;
+    const watchedId = S.crash.id;
     try {
       const status = await api(`/api/games/crash/status?id=${encodeURIComponent(S.crash.id)}`);
+      S.crash.pollErrors = 0;
+      if (S.crash.id !== watchedId || !S.crash.alive) return;
       if (!status.alive) return crashEnded(status.round?.result?.crashPoint || 0);
     } catch {
+      S.crash.pollErrors = (S.crash.pollErrors || 0) + 1;
+      if (S.crash.pollErrors > 10 || !S.crash.alive || S.crash.id !== watchedId) return;
+      S.crash.poll = setTimeout(poll, 350 * Math.min(5, S.crash.pollErrors));
       return;
     }
     S.crash.poll = setTimeout(poll, 350);
@@ -818,6 +866,7 @@ async function cashoutCrash() {
 }
 
 function renderMines() {
+  if (S.game !== "mines") return;
   const cfg = S.data.config;
   const body = $("#game-body");
   if (!S.mines.round) {
@@ -1007,16 +1056,16 @@ function renderSlots() {
 
 function slotsBanner(round) {
   if (round.result.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s]).join(" · ")} · ${round.result.pay}x</div></div>`;
+    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")} · ${round.result.pay}x</div></div>`;
   }
-  return `<div class="result-banner lose"><div class="rb-title">Пусто</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s]).join(" · ")}</div></div>`;
+  return `<div class="result-banner lose"><div class="rb-title">Пусто</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")}</div></div>`;
 }
 
 function highlightReels(symbols) {
   symbols.forEach((sym, i) => {
     const reel = $(`#reel${i}`);
     if (!reel) return;
-    reel.innerHTML = SYMBOLS[sym];
+    reel.innerHTML = SYMBOLS[Object.hasOwn(SYMBOLS, sym) ? sym : "star"];
     const counts = symbols.filter((s) => s === sym).length;
     reel.classList.toggle("hit", counts >= 2);
   });
@@ -1030,7 +1079,7 @@ async function spinSlots() {
   const reels = [$("#reel0"), $("#reel1"), $("#reel2")];
   reels.forEach((r) => r.classList.add("spinning"));
   const keys = Object.keys(SYMBOLS);
-  const timer = setInterval(() => {
+  S.slots.timer = setInterval(() => {
     reels.forEach((r) => (r.innerHTML = SYMBOLS[keys[Math.floor(Math.random() * keys.length)]]));
   }, 90);
   try {
@@ -1040,16 +1089,16 @@ async function spinSlots() {
     await sleep(500);
     for (let i = 0; i < 3; i++) {
       reels[i].classList.remove("spinning");
-      reels[i].innerHTML = SYMBOLS[symbols[i]];
+      reels[i].innerHTML = SYMBOLS[Object.hasOwn(SYMBOLS, symbols[i]) ? symbols[i] : "star"];
       await sleep(240);
     }
-    clearInterval(timer);
+    clearInterval(S.slots.timer);
     S.slots.last = round;
     apply(data);
     $("#slots-banner").innerHTML = slotsBanner(round);
     highlightReels(symbols);
   } catch (error) {
-    clearInterval(timer);
+    clearInterval(S.slots.timer);
     reels.forEach((r) => r.classList.remove("spinning"));
     toast(error.message);
   } finally {
@@ -1169,7 +1218,7 @@ function rouletteWheelMarkup() {
 function rouletteHistoryMarkup() {
   const rounds = (S.data.rounds || []).filter((r) => r.game === "roulette" && r.status === "settled").slice(0, 12);
   if (!rounds.length) return `<span class="rhist-empty">История ещё пуста</span>`;
-  return rounds.map((r) => `<span class="rhist ${wheelColor(Number(r.result.number))}">${r.result.number}</span>`).join("");
+  return rounds.map((r) => `<span class="rhist ${wheelColor(Number(r.result.number))}">${Number(r.result.number)}</span>`).join("");
 }
 
 function syncRouletteWheel() {
@@ -1432,8 +1481,8 @@ function renderWallet() {
     const first = queued[0];
     box.hidden = false;
     box.innerHTML = `<div>В очереди на вывод: <b>${fmt(queued.reduce((s, w) => s + w.coins, 0))} M</b></div>
-      <div style="margin-top:4px">Позиция: <b>#${d.queuePosition || 1}</b> · выплата автоматически, когда пополнится банк казино.</div>
-      <button class="btn btn-sm btn-outline mt8" data-cancel="${first.id}">Отменить последнюю заявку</button>`;
+      <div style="margin-top:4px">Позиция: <b>#${Number(d.queuePosition || 1)}</b> · выплата автоматически, когда пополнится банк казино.</div>
+      <button class="btn btn-sm btn-outline mt8" data-cancel="${escapeAttr(first.id)}">Отменить последнюю заявку</button>`;
     $$("[data-cancel]", box).forEach((b) =>
       b.addEventListener("click", async () => {
         try {
@@ -1468,7 +1517,7 @@ function openSheet(title, html) {
   $("#sheet-body").innerHTML = html;
   $("#sheet").hidden = false;
   document.body.style.overflow = "hidden";
-  $$("[data-close]", $("#sheet")).forEach((b) => b.addEventListener("click", closeSheet));
+  $$("[data-close]", $("#sheet-body")).forEach((b) => b.addEventListener("click", closeSheet));
 }
 
 function closeSheet() {
@@ -1492,7 +1541,7 @@ async function depositSheet() {
     <div class="quick" id="deposit-presets">
       ${[100, 500, 1000, 2000].map((v) => `<button class="chipbtn" data-amount="${v}">${v}</button>`).join("")}
     </div>
-    <label class="field mt14"><span>Сумма, M</span><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${cfg.minDeposit}" value="${cfg.minDeposit}"></label>
+    <label class="field mt14"><span>Сумма, M</span><input class="input" id="deposit-amount" type="number" inputmode="numeric" min="${Number(cfg.minDeposit)}" value="${Number(cfg.minDeposit)}"></label>
     <button class="btn btn-primary" id="deposit-go">Пополнить</button>
     <p class="sheet-note">Минимум ${cfg.minDeposit} M. Комиссия на вывод сейчас ${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}% и меняется каждый час. Следующее обновление: ${next}.</p>`
   );
@@ -1524,7 +1573,7 @@ async function withdrawSheet() {
     "Вывести в коины",
     `
     <p class="fine" style="margin-top:0">Фишки сгорают, коины зачисляются в кошелёк Margy ID. Комиссия сейчас <b>${((cfg.withdrawFeeBps || 0) / 100).toFixed(0)}%</b> и меняется каждый час (случайно 2–10%). Следующее обновление: <b>${next}</b>. Ставка фиксируется в момент создания заявки.</p>
-    <label class="field"><span>Сколько фишек</span><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${cfg.minWithdraw}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}"></label>
+    <label class="field"><span>Сколько фишек</span><input class="input" id="withdraw-amount" type="number" inputmode="numeric" min="${Number(cfg.minWithdraw)}" value="${Math.max(cfg.minWithdraw, Math.min(S.data.chips, 500))}"></label>
     <div class="amount-preview"><span>Комиссия сейчас</span><b id="withdraw-fee">0</b></div>
     <div class="amount-preview"><span>Получишь</span><b id="withdraw-net">0</b></div>
     <button class="btn btn-primary" id="withdraw-go">Вывести</button>
@@ -1633,7 +1682,7 @@ function renderProfile() {
   if (userFont) {
     const fontUrl = String(userFont.url || "").trim();
     const fontFamily = String(userFont.family || "").trim();
-    if (fontUrl && /^https?:\/\//i.test(fontUrl) && /\.(woff2|woff|ttf|otf)(\?|$)/i.test(fontUrl)) {
+    if (fontUrl && !/[\s\\'"<>;{}()]/.test(fontUrl) && /^https?:\/\//i.test(fontUrl) && /\.(woff2|woff|ttf|otf)(\?|$)/i.test(fontUrl)) {
       const styleEl = document.createElement("style");
       styleEl.id = "margy-font-style";
       const format = fontUrl.includes(".woff2") ? "woff2" : fontUrl.includes(".woff") ? "woff" : fontUrl.includes(".otf") ? "opentype" : "truetype";
@@ -1683,7 +1732,8 @@ function badgeImage(value) {
 
 function renderFair() {
   if (!S.data) return;
-  $("#client-seed").value = S.data.user.clientSeed || "";
+  const seedInput = $("#client-seed");
+  if (seedInput && document.activeElement !== seedInput) seedInput.value = S.data.user.clientSeed || "";
   const last = (S.data.rounds || []).find((r) => r.status === "settled" && r.serverSeed);
   const box = $("#fair-last");
   if (!last) {
@@ -1721,7 +1771,7 @@ function renderFair() {
 }
 
 function gameName(id) {
-  return (GAMES.find((g) => g.id === id) || { name: id }).name;
+  return escapeHtml((GAMES.find((g) => g.id === id) || { name: id }).name);
 }
 
 function timeText(sec) {
@@ -1731,11 +1781,17 @@ function timeText(sec) {
 
 function shortHex(value) {
   if (!value) return "—";
-  return value.length > 24 ? `${value.slice(0, 10)}…${value.slice(-8)}` : value;
+  const text = String(value);
+  return escapeHtml(text.length > 24 ? `${text.slice(0, 10)}…${text.slice(-8)}` : text);
 }
 
 function escapeAttr(value) {
-  return String(value).replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function escapeHtml(value) {
@@ -1823,7 +1879,8 @@ async function verifyRound(round) {
   } else if (round.game === "slots") {
     const symbols = [clientSlotSymbol(stream[0]), clientSlotSymbol(stream[1]), clientSlotSymbol(stream[2])];
     const same = symbols.every((s, i) => s === round.result.symbols[i]);
-    lines.push(`барабаны: ${symbols.map((s) => SYMBOLS[s]).join(" ")} ${same ? "✓" : "✗"}`);
+    const slotNames = { cherry: "вишня", lemon: "лимон", bell: "колокол", star: "звезда", diamond: "алмаз", seven: "семёрка" };
+    lines.push(`барабаны: ${symbols.map((s) => slotNames[s] || s).join(" + ")} ${same ? "✓" : "✗"}`);
   } else if (round.game === "mines") {
     const deck = clientMinesDeck(stream, round.result.mines);
     const serverDeck = round.result.deck || [];
@@ -1854,6 +1911,7 @@ $("#mock-login").addEventListener("click", async () => {
 });
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$$("#sheet [data-close]").forEach((b) => b.addEventListener("click", closeSheet));
 $("#tab-admin").addEventListener("keydown", (event) => {
   if ((event.key === "Enter" || event.key === " ") && event.target.classList?.contains("clickable")) {
     event.preventDefault();
@@ -1886,9 +1944,6 @@ $("#admin-search").addEventListener("input", () => {
 });
 $("#admin-sync").addEventListener("click", () => adminAction("sync-budget", {}));
 $("#admin-queue").addEventListener("click", () => adminAction("process-queue", {}));
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("#sheet").hidden) closeSheet();
-});
 $("#open-fair").addEventListener("click", () => setTab("fair"));
 $("#fair-back").addEventListener("click", () => setTab("profile"));
 $("#self-exclude").addEventListener("click", async () => {

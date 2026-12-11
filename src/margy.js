@@ -39,10 +39,15 @@ async function call(env, path, { method = "GET", body = null, headers = {} } = {
   return data;
 }
 
-export async function exchangeCode(env, code) {
+export async function exchangeCode(env, code, redirectUri) {
   return call(env, "/api/oauth/token", {
     method: "POST",
-    body: { code, client_id: env.MARGY_CLIENT_ID, client_secret: env.MARGY_CLIENT_SECRET },
+    body: {
+      code,
+      client_id: env.MARGY_CLIENT_ID,
+      client_secret: env.MARGY_CLIENT_SECRET,
+      ...(redirectUri ? { redirect_uri: redirectUri } : {}),
+    },
   });
 }
 

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS wallets (
   user_id TEXT PRIMARY KEY,
@@ -54,6 +55,8 @@ CREATE TABLE IF NOT EXISTS rounds (
 );
 CREATE INDEX IF NOT EXISTS rounds_user ON rounds(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS rounds_status ON rounds(status, game);
+CREATE INDEX IF NOT EXISTS rounds_created ON rounds(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS rounds_one_running ON rounds(user_id, game) WHERE status = 'running' AND game IN ('crash', 'mines');
 
 CREATE TABLE IF NOT EXISTS deposits (
   id TEXT PRIMARY KEY,
@@ -65,6 +68,7 @@ CREATE TABLE IF NOT EXISTS deposits (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS deposits_user ON deposits(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS deposits_status_created ON deposits(status, created_at);
 
 CREATE TABLE IF NOT EXISTS withdrawals (
   id TEXT PRIMARY KEY,
@@ -77,7 +81,8 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   error TEXT DEFAULT '',
   idem TEXT UNIQUE,
   created_at INTEGER NOT NULL,
-  paid_at INTEGER DEFAULT 0
+  paid_at INTEGER DEFAULT 0,
+  claimed_at INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS withdrawals_queue ON withdrawals(status, created_at);
 
@@ -129,3 +134,6 @@ CREATE TABLE IF NOT EXISTS limits (
   lost INTEGER DEFAULT 0,
   PRIMARY KEY (user_id, day)
 );
+
+CREATE INDEX IF NOT EXISTS limits_day ON limits(day, wagered);
+CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen DESC);

@@ -5,3 +5,7 @@ dev.db
 dev.db-*
 *.log
 .DS_Store
+.dev.vars.*
+.env*
+*.jks
+*.keystore

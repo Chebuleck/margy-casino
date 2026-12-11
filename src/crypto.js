@@ -20,7 +20,6 @@ function keyBytes(env) {
   try {
     const bytes = b64decode(raw);
     if (bytes.length === 32) return bytes;
-    if (bytes.length === 16) return bytes;
   } catch {}
   return null;
 }
@@ -41,13 +40,17 @@ export async function decryptToken(env, blob) {
   if (!key) return "";
   const parts = blob.split(":");
   if (parts.length !== 3 || parts[0] !== "v1") return "";
-  const cryptoKey = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
-  const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: b64decode(parts[1]) },
-    cryptoKey,
-    b64decode(parts[2])
-  );
-  return new TextDecoder().decode(plain);
+  try {
+    const cryptoKey = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64decode(parts[1]) },
+      cryptoKey,
+      b64decode(parts[2])
+    );
+    return new TextDecoder().decode(plain);
+  } catch {
+    return "";
+  }
 }
 
 export function parseCookies(request) {

@@ -127,6 +127,7 @@ export class Client {
     if (this.cookies.size) {
       init.headers.Cookie = [...this.cookies.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
     }
+    if (!init.headers.Origin) init.headers.Origin = new URL(this.base).origin;
     const request = new Request(this.base + pathname, init);
     const response = await worker.fetch(request, this.env, {});
     const setCookie = response.headers.get("Set-Cookie");
