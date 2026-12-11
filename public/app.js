@@ -53,11 +53,14 @@ class ApiError extends Error {
 
 async function api(path, body, method = "GET") {
   let response;
+  const headers = body === undefined ? {} : { "Content-Type": "application/json" };
+  const storedToken = localStorage.getItem("sloty67_token");
+  if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
   try {
     response = await fetch(path, {
       method: body === undefined ? method : "POST",
       credentials: "same-origin",
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(15000),
     });
@@ -2179,6 +2182,21 @@ async function verifyRound(round) {
 }
 
 async function init() {
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const authToken = hashParams.get("auth");
+  if (authToken) {
+    localStorage.setItem("sloty67_token", authToken);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  const errorParam = new URLSearchParams(location.search).get("error");
+  if (errorParam) {
+    const errEl = $("#login-error");
+    if (errEl) {
+      errEl.textContent = errorParam;
+      errEl.hidden = false;
+    }
+    history.replaceState(null, "", location.pathname);
+  }
   try {
     const health = await fetch("/api/health").then((r) => r.json());
     $("#mock-box").hidden = !health.mock;
@@ -2248,6 +2266,7 @@ $("#logout").addEventListener("click", async () => {
   try {
     await api("/api/logout", {});
   } catch {}
+  localStorage.removeItem("sloty67_token");
   location.reload();
 });
 $("#game-back").addEventListener("click", closeGame);

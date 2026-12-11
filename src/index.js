@@ -88,7 +88,9 @@ const q = {
 
 async function loadUser(request, env) {
   const cookies = parseCookies(request);
-  const token = cookies.mc_session;
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const token = bearer || cookies.mc_session;
   if (!token) return null;
   const hash = await sha256Hex(token);
   const row = await q.one(
@@ -1907,7 +1909,7 @@ async function handleAuthCallback(env, request) {
   const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
   const session = await makeSession(env, user.id);
-  return redirect("/", {
+  return redirect(`/#auth=${session}`, {
     "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
   });
 }
@@ -2046,7 +2048,9 @@ async function route(request, env) {
     if (path === "/api/demo/toggle" && method === "POST") return json(await handleDemoToggle(env, user, body));
     if (path === "/api/logout" && method === "POST") {
       const cookies = parseCookies(request);
-      const hash = await sha256Hex(cookies.mc_session || "");
+      const authHeader = request.headers.get("Authorization") || "";
+      const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const hash = await sha256Hex(bearer || cookies.mc_session || "");
       await q.run(env.DB, "DELETE FROM sessions WHERE token_hash = ?", hash);
       const logoutResponse = json({ ok: true }, 200);
       logoutResponse.headers.set(

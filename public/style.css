@@ -834,3 +834,5 @@ body.demo .topbar{border-bottom:2px solid var(--md-sys-color-tertiary)}
 .creator-crown-sm{width:22px;height:22px;flex:0 0 auto}
 .creator-crown-sm svg{width:19px;height:19px}
 
+
+.login-error{color:var(--md-sys-color-on-error-container);background:var(--md-sys-color-error-container);border:1px solid rgba(255,180,171,.35);padding:12px 14px;border-radius:12px;font-size:13px;line-height:1.5;margin-top:12px;text-align:left}

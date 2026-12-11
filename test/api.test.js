@@ -430,3 +430,23 @@ test("american roulette straight bet on double zero settles exactly", async () =
 });
 
 ;
+
+test("bearer session token authenticates without cookies", async () => {
+  const { env, alice, close } = await setup();
+  const { default: worker } = await import("../src/index.js");
+  const { sha256Hex } = await import("../src/fair.js");
+  const state = await alice.get("/api/state");
+  const token = "bearer-webview-token";
+  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256Hex(token), state.data.user.id, Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000) + 3600)
+    .run();
+  const res = await worker.fetch(
+    new Request("http://local.test/api/state", { headers: { Authorization: `Bearer ${token}` } }),
+    env,
+    {}
+  );
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.user.handle, state.data.user.handle);
+  close();
+});
