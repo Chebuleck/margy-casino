@@ -11,6 +11,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.browser.customtabs.CustomTabsIntent
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
@@ -36,6 +37,16 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
+                val uri = runCatching { Uri.parse(url) }.getOrNull()
+                if (uri?.host == "casino.sloty67.workers.dev" && uri.path?.startsWith("/auth/start") == true) {
+                    val target = uri.buildUpon().appendQueryParameter("app", "1").build()
+                    try {
+                        CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, target)
+                    } catch (e: Exception) {
+                        openExternal(target.toString())
+                    }
+                    return true
+                }
                 if (isAllowed(url)) return false
                 openExternal(url)
                 return true
@@ -81,6 +92,11 @@ class MainActivity : Activity() {
 
     private fun intentUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
+        if (data.scheme == "sloty67") {
+            val code = data.getQueryParameter("code") ?: return null
+            val state = data.getQueryParameter("state") ?: return null
+            return "https://casino.sloty67.workers.dev/api/auth/code?code=" + Uri.encode(code) + "&state=" + Uri.encode(state)
+        }
         val url = data.toString()
         return url.takeIf { isAllowed(it) }
     }

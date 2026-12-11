@@ -1872,15 +1872,16 @@ async function handleAuthStart(env, request) {
   const cfg = config(env);
   if (cfg.mock) return redirect("/api/mock/login");
   const url = new URL(request.url);
-  const state = randomHex(16);
+  const fromApp = url.searchParams.get("app") === "1";
+  const state = randomHex(16) + (fromApp ? ".app" : "");
   await q.run(env.DB, "DELETE FROM oauth_states WHERE created_at < ?", nowSec() - 600);
   await q.run(env.DB, "INSERT INTO oauth_states (state_hash, created_at) VALUES (?, ?)", await sha256Hex(state), nowSec());
   const base = authBase(env, request);
   const target = new URL(env.MARGY_ID_URL || "https://id.narez.xyz");
   target.searchParams.set("oauth", "1");
   target.searchParams.set("client_id", env.MARGY_CLIENT_ID || "");
-  target.searchParams.set("redirect_uri", base + "/auth/callback");
-  target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:grant coins:spend");
+  target.searchParams.set("redirect_uri", fromApp ? "sloty67://auth/callback" : base + "/auth/callback");
+  target.searchParams.set("scope", env.MARGY_SCOPES || "profile tiktok rewards coins:read coins:grant coins:spend");
   target.searchParams.set("state", state);
   return redirect(target.toString());
 }
@@ -1911,6 +1912,40 @@ async function handleAuthCallback(env, request) {
   const session = await makeSession(env, user.id);
   return redirect(`/#auth=${session}`, {
     "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: new URL(request.url).protocol === "https:" }),
+  });
+}
+
+async function handleAuthCodeExchange(env, request) {
+  const url = new URL(request.url);
+  const code = String(url.searchParams.get("code") || "");
+  const state = String(url.searchParams.get("state") || "");
+  if (!code || !state.endsWith(".app")) {
+    return redirect("/?error=" + encodeURIComponent("Неверный запрос входа из приложения"));
+  }
+  const consumed = await q.one(
+    env.DB,
+    "DELETE FROM oauth_states WHERE state_hash = ? RETURNING created_at",
+    await sha256Hex(state)
+  );
+  if (!consumed || consumed.created_at < nowSec() - 600) {
+    return redirect("/?error=" + encodeURIComponent("Ссылка входа устарела — войди ещё раз"));
+  }
+  let access;
+  let info;
+  let token;
+  try {
+    token = await M.exchangeCode(env, code, "sloty67://auth/callback");
+    access = token.access_token || token.token || "";
+    if (!access) return redirect("/?error=" + encodeURIComponent("Margy ID не выдал токен"));
+    info = await M.userinfo(env, access);
+  } catch {
+    return redirect("/?error=" + encodeURIComponent("Не удалось войти через Margy ID"));
+  }
+  const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
+  const user = await upsertUser(env, info, access, scope, false);
+  const session = await makeSession(env, user.id);
+  return redirect(`/#auth=${session}`, {
+    "Set-Cookie": cookie("mc_session", session, { maxAge: SESSION_TTL, secure: url.protocol === "https:" }),
   });
 }
 
@@ -2004,6 +2039,10 @@ async function route(request, env) {
     headers.append("Set-Cookie", clearCookie("mc_state", "/auth", url.protocol === "https:"));
     headers.append("Set-Cookie", clearCookie("mc_app", "/auth", url.protocol === "https:"));
     return new Response(callbackResponse.body, { status: callbackResponse.status, headers });
+  }
+  if (path === "/api/auth/code") {
+    await enforceRate(env, `auth-code-get:${clientIp(request)}`, 10);
+    return handleAuthCodeExchange(env, request);
   }
   if (path === "/auth/logout") return handleAuthLogout(env, request);
   if (path === "/api/mock/login") {
