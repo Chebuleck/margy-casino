@@ -726,7 +726,7 @@ function renderSlots() {
         <div class="reel" id="reel2">${SYMBOLS.star}</div>
         <div class="slot-payline"><i></i><i></i><i></i></div>
       </div>
-      <div class="slot-base"><span>7·7·7</span> СЛОТЫ 67 <span>3 reels</span></div>
+      <div class="slot-base"><span>7·7·7</span> CLOVER <span>3 reels</span></div>
     </div>
     <div id="slots-banner">${last ? slotsBanner(last) : ""}</div>
     <div class="panel mt14">

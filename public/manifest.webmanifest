@@ -1,10 +1,29 @@
 {
-  "name": "Слоты 67",
-  "short_name": "Слоты 67",
+  "name": "Clover",
+  "short_name": "Clover",
   "description": "Фишки, столы и прозрачная математика на Margy ID",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a1512",
+  "background_color": "#0e1b18",
   "theme_color": "#0e1b18",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

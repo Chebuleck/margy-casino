@@ -88,7 +88,7 @@ export function createEnv({ file = ":memory:", assetsDir = null, overrides = {},
   const env = {
     DB,
     ASSETS,
-    APP_NAME: "Слоты 67",
+    APP_NAME: "Clover",
     MARGY_ID_URL: "https://id.narez.xyz",
     MARGY_SCOPES: "profile tiktok rewards coins:grant coins:spend",
     MOCK_MARGY: "1",

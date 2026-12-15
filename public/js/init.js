@@ -265,7 +265,7 @@ document.addEventListener("click", (event) => {
   }
   const shareBtn = event.target.closest("[data-share]");
   if (shareBtn) {
-    shareWin(shareBtn.dataset.title || "Слоты 67", shareBtn.dataset.amount || "", shareBtn.dataset.sub || "");
+    shareWin(shareBtn.dataset.title || "Clover", shareBtn.dataset.amount || "", shareBtn.dataset.sub || "");
     return;
   }
   const rebetBtnEl = event.target.closest("[data-rebet]");

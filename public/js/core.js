@@ -231,7 +231,7 @@ async function shareWin(title, amount, sub) {
   x.textAlign = "center";
   x.fillStyle = "#9ad6c9";
   x.font = "800 54px system-ui, sans-serif";
-  x.fillText("СЛОТЫ 67", 540, 170);
+  x.fillText("CLOVER", 540, 170);
   x.fillStyle = "#e6f2ee";
   x.font = "900 64px system-ui, sans-serif";
   x.fillText(String(title || "").toUpperCase().slice(0, 24), 540, 300);
@@ -254,7 +254,7 @@ async function shareWin(title, amount, sub) {
   x.font = "600 40px system-ui, sans-serif";
   x.fillText("casino.sloty67.workers.dev", 540, 1010);
   const blob = await new Promise((r) => c.toBlob(r, "image/png"));
-  const text = `${String(title || "Выигрыш")}: ${amount}\n${sub || ""}\nИграй в «Слоты 67»: ${location.origin}/`;
+  const text = `${String(title || "Выигрыш")}: ${amount}\n${sub || ""}\nИграй в «Clover»: ${location.origin}/`;
   if (!blob) {
     if (await copyText(text)) toast("Текст победы скопирован");
     return;
@@ -262,7 +262,7 @@ async function shareWin(title, amount, sub) {
   const file = new File([blob], "sloty67-win.png", { type: "image/png" });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], title: "Слоты 67", text });
+      await navigator.share({ files: [file], title: "Clover", text });
       return;
     }
   } catch (e) {
@@ -270,7 +270,7 @@ async function shareWin(title, amount, sub) {
   }
   try {
     if (navigator.share) {
-      await navigator.share({ title: "Слоты 67", text, url: location.origin + "/" });
+      await navigator.share({ title: "Clover", text, url: location.origin + "/" });
       return;
     }
   } catch (e) {

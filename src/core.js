@@ -20,7 +20,7 @@ export function num(value, fallback) {
 
 export function config(env) {
   return {
-    appName: env.APP_NAME || "Слоты 67",
+    appName: env.APP_NAME || "Clover",
     minBet: num(env.MIN_BET, 5),
     maxBet: num(env.MAX_BET, 100),
     dailyWager: num(env.DAILY_WAGER, 5000),
