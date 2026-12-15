@@ -2,7 +2,7 @@ import { q, config, nowSec, dayKey, json, HttpError, ensureWallet, appRow, requi
 import { syncBudget, processQueue, reserveState, reservePct } from "./wallet.js";
 import { sha256Hex, randomHex } from "./fair.js";
 import { randomId } from "./crypto.js";
-import { feeRefreshAt } from "./fees.js";
+import { feeRefreshAt, hourlyWithdrawFeeBps } from "./fees.js";
 
 export async function handleAdminPanel(env, user, url) {
   await requireAdmin(env, user);

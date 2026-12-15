@@ -291,6 +291,17 @@ test("admin panel is restricted to the configured Margy UID", async () => {
   close();
 });
 
+test("admin panel renders with the dynamic hourly fee when no fixed rate is set", async () => {
+  const { env, close } = await setup({ ADMIN_UIDS: "mock:boss", WITHDRAW_FEE_BPS: undefined });
+  const boss = new Client(undefined, env);
+  await boss.get("/api/mock/login?user=boss");
+  const panel = await boss.get("/api/admin/panel");
+  assert.equal(panel.status, 200);
+  assert.ok(panel.data.admin.overview.feeBps >= 200 && panel.data.admin.overview.feeBps <= 1000);
+  assert.ok(panel.data.admin.overview.feeRefreshAt > Math.floor(Date.now() / 1000));
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);
