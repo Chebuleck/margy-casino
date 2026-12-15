@@ -322,6 +322,76 @@ export async function processQueue(env) {
   }
 }
 
+const LB_PERIODS = new Set(["day", "week", "month", "all"]);
+
+export function normalizeLbPeriod(value) {
+  const period = String(value || "").trim().toLowerCase();
+  return LB_PERIODS.has(period) ? period : "day";
+}
+
+function lbBoundary(period) {
+  if (period === "all") return null;
+  const day = dayKey();
+  if (period === "month") return `${day.slice(0, 7)}-01`;
+  if (period === "week") {
+    const date = new Date(`${day}T00:00:00Z`);
+    const back = (date.getUTCDay() + 6) % 7;
+    date.setUTCDate(date.getUTCDate() - back);
+    return date.toISOString().slice(0, 10);
+  }
+  return day;
+}
+
+export async function leaderboardPayload(env, fresh, period = "day") {
+  const since = lbBoundary(period);
+  const where = since ? "l.day >= ?" : "1 = 1";
+  const params = since ? [since] : [];
+  const boardRows =
+    (await q.all(
+      env.DB,
+      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, SUM(l.wagered) AS wagered, SUM(l.won) AS won " +
+        "FROM limits l JOIN users u ON u.id = l.user_id " +
+        `WHERE ${where} GROUP BY l.user_id HAVING SUM(l.wagered) > 0 ORDER BY wagered DESC, won DESC LIMIT 10`,
+      ...params
+    )).results || [];
+  const leaderboard = boardRows.map((row) => ({
+    id: row.user_id,
+    nickname: row.nickname,
+    handle: row.handle,
+    avatar: row.avatar,
+    wagered: row.wagered,
+    won: row.won,
+    me: row.user_id === fresh.id,
+    admin: isAdmin(env, row),
+  }));
+  const mine = since
+    ? await q.one(env.DB, "SELECT COALESCE(SUM(wagered), 0) AS wagered FROM limits WHERE user_id = ? AND day >= ?", fresh.id, since)
+    : await q.one(env.DB, "SELECT COALESCE(SUM(wagered), 0) AS wagered FROM limits WHERE user_id = ?", fresh.id);
+  let myRank = null;
+  if (mine.wagered > 0) {
+    const rankRow = since
+      ? await q.one(
+          env.DB,
+          "SELECT COUNT(*) AS n FROM (SELECT user_id FROM limits WHERE day >= ? GROUP BY user_id HAVING SUM(wagered) > ?)",
+          since,
+          mine.wagered
+        )
+      : await q.one(
+          env.DB,
+          "SELECT COUNT(*) AS n FROM (SELECT user_id FROM limits GROUP BY user_id HAVING SUM(wagered) > ?)",
+          mine.wagered
+        );
+    myRank = rankRow.n + 1;
+  }
+  return { period, leaderboard, myRank };
+}
+
+export async function handleLeaderboard(env, user, url) {
+  const period = normalizeLbPeriod(url.searchParams.get("period"));
+  const fresh = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", user.id);
+  return json(await leaderboardPayload(env, fresh, period));
+}
+
 export async function statePayload(env, user, extra = {}) {
   await ensureWallet(env, user.id);
   await settleStaleCrash(env, user.id);
@@ -376,12 +446,6 @@ export async function statePayload(env, user, extra = {}) {
   };
   const frame = readCosmetic(fresh.frame_json);
   const font = readCosmetic(fresh.font_json);
-  const boardRows =
-    (await q.all(
-      env.DB,
-      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
-      day.day
-    )).results || [];
   const recentRows = recentRowsRes.results || [];
   const recentRounds = recentRows.map((row) => ({
     id: row.id,
@@ -397,19 +461,9 @@ export async function statePayload(env, user, extra = {}) {
     avatar: row.avatar,
     admin: isAdmin(env, row),
   }));
-  const leaderboard = boardRows.map((row) => ({
-    id: row.user_id,
-    nickname: row.nickname,
-    handle: row.handle,
-    avatar: row.avatar,
-    wagered: row.wagered,
-    won: row.won,
-    me: row.user_id === fresh.id,
-    admin: isAdmin(env, row),
-  }));
-  const myRank = day.wagered > 0
-    ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
-    : null;
+  const board = await leaderboardPayload(env, fresh, "day");
+  const leaderboard = board.leaderboard;
+  const myRank = board.myRank;
   const effectiveMaxWin = Math.max(0, Math.min(cfg.maxWin, Math.floor((reserve.available * reservePct(appRowNow)) / 100)));
 
   return {

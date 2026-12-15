@@ -229,6 +229,30 @@ test("daily leaderboard includes the current user", async () => {
   close();
 });
 
+test("leaderboard periods aggregate and rank", async () => {
+  const { alice, sqlite, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "lbp-dep" });
+  await alice.post("/api/games/dice", { bet: 100, target: 50, direction: "over", idem: "lbp-dice" });
+  const old = new Date(Date.now() + 3 * 3600 * 1000 - 86400 * 1000).toISOString().slice(0, 10);
+  sqlite.exec(`INSERT INTO limits (user_id, day, wagered, won, lost) SELECT id, '${old}', 5000, 0, 0 FROM users WHERE nickname = 'bob'`);
+  const day = await alice.get("/api/leaderboard?period=day");
+  assert.equal(day.status, 200);
+  assert.equal(day.data.period, "day");
+  assert.equal(day.data.myRank, 1);
+  assert.ok(!day.data.leaderboard.some((row) => row.nickname === "bob"));
+  const all = await alice.get("/api/leaderboard?period=all");
+  assert.equal(all.data.period, "all");
+  assert.equal(all.data.leaderboard[0].nickname, "bob");
+  assert.equal(all.data.leaderboard[0].wagered, 5000);
+  assert.equal(all.data.myRank, 2);
+  const week = await alice.get("/api/leaderboard?period=week");
+  assert.equal(week.data.period, "week");
+  assert.ok(Array.isArray(week.data.leaderboard));
+  const bad = await alice.get("/api/leaderboard?period=year");
+  assert.equal(bad.data.period, "day");
+  close();
+});
+
 test("small bankroll caps payouts and rejects uncovered bets", async () => {
   const { alice, sqlite, close } = await setup();
   sqlite.exec("UPDATE app SET budget_local = 30, budget_at = 9999999999 WHERE id = 1");

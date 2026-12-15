@@ -62,13 +62,37 @@ function renderFeed() {
   $$(".feed-row img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
 
+const LB_PERIODS = { day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
+const LB_WHEN = { day: "сегодня", week: "на этой неделе", month: "в этом месяце", all: "за всё время" };
+const LB_KEY = "sloty67_lb_period_v1";
+S.lbPeriod = (() => {
+  try {
+    const saved = localStorage.getItem(LB_KEY);
+    return LB_PERIODS[saved] ? saved : "day";
+  } catch {
+    return "day";
+  }
+})();
+S.lb = null;
+let lbSeq = 0;
+
 function renderLeaderboard() {
   const box = $("#leaderboard-card");
   if (!box || !S.data) return;
-  const rows = Array.isArray(S.data.leaderboard) ? S.data.leaderboard : [];
-  const mine = S.data.myRank ? `<div class="lb-mine">Твоё место сегодня: ${S.data.myRank}</div>` : "";
+  const period = S.lbPeriod || "day";
+  const label = $("#lb-period-label");
+  if (label) label.textContent = LB_PERIODS[period];
+  $$("#lb-menu [data-lb-period]").forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.lbPeriod === period)));
+  const cached = S.lb && S.lb.period === period ? S.lb : null;
+  const rows = cached
+    ? Array.isArray(cached.leaderboard) ? cached.leaderboard : []
+    : period === "day" && Array.isArray(S.data.leaderboard) ? S.data.leaderboard : [];
+  const myRank = cached ? cached.myRank : period === "day" ? S.data.myRank : null;
+  const mine = myRank ? `<div class="lb-mine">Твоё место ${LB_WHEN[period]}: ${myRank}</div>` : "";
   if (!rows.length) {
-    box.innerHTML = `<div class="lb-empty">Пока пусто — сделай первую ставку сегодня.</div>${mine}`;
+    const empty =
+      period === "day" ? "Пока пусто — сделай первую ставку." : cached ? "Пока пусто за этот период." : "Считаем рейтинг…";
+    box.innerHTML = `<div class="lb-empty">${empty}</div>${mine}`;
     return;
   }
   box.innerHTML =
@@ -83,6 +107,66 @@ function renderLeaderboard() {
       .join("") + mine;
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
+
+async function refreshLeaderboard() {
+  const period = S.lbPeriod;
+  if (!period || period === "day") {
+    S.lb = null;
+    renderLeaderboard();
+    return;
+  }
+  const seq = ++lbSeq;
+  try {
+    const data = await api(`/api/leaderboard?period=${encodeURIComponent(period)}`);
+    if (seq !== lbSeq || S.lbPeriod !== period) return;
+    S.lb = { period: data.period, leaderboard: data.leaderboard || [], myRank: data.myRank ?? null };
+  } catch (error) {
+    if (seq !== lbSeq || S.lbPeriod !== period) return;
+    toast(error.message);
+    S.lb = { period, leaderboard: [], myRank: null };
+  }
+  renderLeaderboard();
+}
+
+function setLbPeriod(period) {
+  if (!LB_PERIODS[period]) period = "day";
+  if (S.lbPeriod === period) return;
+  S.lbPeriod = period;
+  try { localStorage.setItem(LB_KEY, period); } catch {}
+  S.lb = null;
+  renderLeaderboard();
+  refreshLeaderboard();
+}
+
+function wireLbPicker() {
+  const btn = $("#lb-period-btn");
+  const menu = $("#lb-menu");
+  if (!btn || !menu || btn.dataset.wired) return;
+  btn.dataset.wired = "1";
+  const close = () => {
+    menu.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+  };
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+  });
+  menu.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const option = event.target.closest("[data-lb-period]");
+    if (!option) return;
+    close();
+    setLbPeriod(option.dataset.lbPeriod);
+  });
+  document.addEventListener("click", close);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") close();
+  });
+}
+
+wireLbPicker();
 
 // ---------- PvP arena (1v1 duels) ----------
 const PVP_GAME_NAMES = { durak: "Дурак", coinflip: "Монетка", dice: "Кубик", war: "Война" };
