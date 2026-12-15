@@ -19,14 +19,18 @@ export async function sha256Hex(text) {
   return toHex(digest);
 }
 
+const hmacKeyCache = new Map();
+async function hmacKey(key) {
+  let cached = hmacKeyCache.get(key);
+  if (!cached) {
+    cached = crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    hmacKeyCache.set(key, cached);
+  }
+  return cached;
+}
+
 export async function hmacHex(key, message) {
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(key),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
+  const cryptoKey = await hmacKey(key);
   const signature = await crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(message));
   return toHex(signature);
 }

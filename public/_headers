@@ -6,4 +6,34 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-site
-  Content-Security-Policy: default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline' https://esm.run https://cdn.jsdelivr.net; script-src 'self' https://esm.run https://cdn.jsdelivr.net; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz https://esm.run https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz
+  Content-Security-Policy: default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz
+
+/js/core.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/games.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/wallet.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/social.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/profile.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/admin.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/js/init.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/md.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/md-bundle.js
+  Cache-Control: public, max-age=31536000, immutable
+
+/style.css
+  Cache-Control: public, max-age=31536000, immutable
