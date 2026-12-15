@@ -1127,8 +1127,21 @@ body{
   .section-title{font-size:14.5px}
 }
 @media (prefers-reduced-motion:reduce){
-  .hero-card::before,.hero-mark,.eyebrow::before,.login-mark{animation:none!important}
+  .hero-card::before,.hero-mark,.eyebrow::before,.login-mark,.aurora{animation:none!important}
 }
 
 body{background:radial-gradient(90% 60% at 50% -18%,rgba(56,140,112,.30),transparent 62%),radial-gradient(60% 40% at 100% 5%,rgba(233,206,122,.09),transparent 60%),radial-gradient(80% 55% at 0% 105%,rgba(30,92,80,.30),transparent 62%),radial-gradient(70% 45% at 50% 115%,rgba(56,140,112,.12),transparent 65%),linear-gradient(180deg,#081310 0%,#07100d 55%,#0a1712 100%)}
 body{overflow-x:hidden}
+
+.aurora{position:fixed;inset:-14%;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(36% 32% at 30% 28%,rgba(70,178,140,.15),transparent 70%),
+    radial-gradient(30% 26% at 72% 30%,rgba(237,210,127,.06),transparent 70%),
+    radial-gradient(40% 34% at 60% 76%,rgba(34,118,96,.22),transparent 72%),
+    radial-gradient(30% 28% at 22% 80%,rgba(70,178,140,.10),transparent 70%);
+  animation:auroraDrift 30s ease-in-out infinite alternate,auroraBreathe 15s ease-in-out infinite alternate}
+@keyframes auroraDrift{
+  from{transform:translate3d(-3%,-2%,0) scale(1.02)}
+  to{transform:translate3d(3%,2%,0) scale(1.08) rotate(2deg)}
+}
+@keyframes auroraBreathe{from{opacity:.55}to{opacity:1}}
