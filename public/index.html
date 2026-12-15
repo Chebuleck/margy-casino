@@ -7,7 +7,9 @@
 <title>Clover</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=8">
+<link rel="preload" href="/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css?v=13">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -27,6 +29,7 @@
 <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/></symbol>
 <symbol id="i-hilo" viewBox="0 0 24 24"><path d="M8 20V6M5 9l3-3 3 3M16 4v14M13 15l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 19h18l-1.4-10.2-4.6 3.9L12 5l-3 7.7-4.6-3.9L3 19z" fill="currentColor"/><circle cx="12" cy="4" r="1.6" fill="currentColor"/><circle cx="4.2" cy="7.6" r="1.4" fill="currentColor"/><circle cx="19.8" cy="7.6" r="1.4" fill="currentColor"/></symbol>
+<symbol id="i-clover" viewBox="0 0 256 256"><path d="M228 120c0 22.63-6 36.72-17.93 41.87a27.3 27.3 0 0 1-11 2.13a41.8 41.8 0 0 1-8.4-.93a4.05 4.05 0 0 1-2.52-1.64a368.5 368.5 0 0 0-47.75-55.26a8 8 0 0 0-11 11.62c14.84 13.91 64.13 63.49 78.32 120.27a8 8 0 0 1-5.82 9.7a8 8 0 0 1-1.9.24a8 8 0 0 1-7.75-6.06c-4.12-16.47-11.65-32.48-20.46-47.09a25.9 25.9 0 0 1-1.9 7.21C164.72 214 150.63 220 128 220s-36.72-6-41.88-17.94c-5.45-12.58-.39-30.82 15-54.21c.68-1 1.36-2 2-3l-3 2C82.84 158.27 68.35 164 56.89 164a27.3 27.3 0 0 1-11-2.13C34 156.72 28 142.63 28 120s6-36.72 17.93-41.88c12.59-5.45 30.83-.39 54.22 15l3 2l-2-3c-15.41-23.39-20.47-41.63-15-54.22C91.28 26 105.37 20 128 20s36.72 6 41.88 17.93c5.45 12.59.39 30.83-15 54.22q-1 1.53-2 3l3-2c23.39-15.41 41.63-20.47 54.22-15C222 83.28 228 97.37 228 120" fill="currentColor"/></symbol>
 <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19.5c.6-3 2.9-4.7 5.5-4.7s4.9 1.7 5.5 4.7M16 5.2a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.9.6 3.2 2.1 3.7 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
 <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor"/><circle cx="12.5" cy="7.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.4" fill="currentColor"/><path d="M12 20.5c1.5 0 2-1 2-2s1-1.8 2.4-1.8H17a3.5 3.5 0 0 0 .4-7C16 6.5 12.8 4 9 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -107,6 +110,7 @@
   <main class="main">
     <section class="tab" id="tab-games">
       <div class="hero-card">
+        <svg class="hero-mark" viewBox="0 0 256 256" aria-hidden="true"><use href="#i-clover"/></svg>
         <div>
           <div class="eyebrow">Твой баланс</div>
           <div class="hero-value"><span id="hero-chips">0</span><span class="hero-unit">фишек</span></div>
@@ -388,7 +392,7 @@
 </div>
 
 <script src="/md.js?v=2"></script>
-<script src="/js/core.js?v=9"></script>
+<script src="/js/core.js?v=13"></script>
 <script src="/js/games.js?v=9"></script>
 <script src="/js/wallet.js?v=9"></script>
 <script src="/js/social.js?v=9"></script>

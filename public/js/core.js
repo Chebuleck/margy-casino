@@ -12,13 +12,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const GAMES = [
   { id: "crash", name: "Crash", sub: "Успей забрать до краша", tag: "до 1000x", icon: "i-crash", wide: true },
-  { id: "dice", name: "Dice", sub: "Порог и множитель", tag: "шанс до 98%", icon: "i-dice" },
-  { id: "mines", name: "Mines", sub: "Открывай клетки", tag: "5×5", icon: "i-bomb" },
+  { id: "dice", name: "Dice", sub: "Порог и шанс", tag: "шанс до 98%", icon: "i-dice" },
+  { id: "mines", name: "Mines", sub: "Ищи алмазы", tag: "5×5", icon: "i-bomb" },
   { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-slots" },
-  { id: "roulette", name: "Roulette", sub: "Американская, 0 и 00", tag: "шанс 47.4%", icon: "i-roulette" },
-  { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер стоит на 17", tag: "блэкджек 3:2", icon: "i-cards", wide: true },
+  { id: "roulette", name: "Roulette", sub: "0 и 00", tag: "шанс 47.4%", icon: "i-roulette" },
   { id: "coinflip", name: "CoinFlip", sub: "Орёл или решка", tag: "×1.96", icon: "i-coin" },
-  { id: "hilo", name: "Hi-Lo", sub: "Следующая карта выше или ниже", tag: "по шансам", icon: "i-hilo" },
+  { id: "hilo", name: "Hi-Lo", sub: "Выше или ниже", tag: "по шансам", icon: "i-hilo" },
+  { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер на 17", tag: "блэкджек 3:2", icon: "i-cards", wide: true },
 ];
 
 const SYMBOLS = {
