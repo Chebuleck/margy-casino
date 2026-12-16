@@ -110,6 +110,13 @@ $("#tab-admin").addEventListener("click", (event) => {
   if (btn) adminAction(btn.dataset.adminAction, btn.dataset, btn);
 });
 
+document.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-limit-increase]");
+  if (btn) openLimitIncrease();
+  const seg = event.target.closest("#admin-seg [data-admin-seg]");
+  if (seg) setAdminSeg(seg.dataset.adminSeg);
+});
+
 $("#admin-pause").addEventListener("click", async () => {
   try {
     await api("/api/admin/action", {

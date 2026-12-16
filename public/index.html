@@ -9,7 +9,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/style.css?v=18">
+  <link rel="stylesheet" href="/style.css?v=22">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -266,65 +266,89 @@
     </section>
 
     <section class="tab" id="tab-admin" hidden>
-      <h2 class="section-title">Админка</h2>
-      <div class="stat-grid" id="admin-overview"></div>
-      <div class="sheet-note" id="admin-updated" aria-live="polite"></div>
-      <div class="row" style="gap:8px;margin:4px 0 6px;flex-wrap:wrap">
-        <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</md-filled-tonal-button>
-        <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</md-filled-tonal-button>
+      <div class="admin-head">
+        <h2 class="section-title" style="margin:0">Админка</h2>
+        <span class="sheet-note" id="admin-updated" aria-live="polite"></span>
       </div>
-      <div class="row" style="gap:8px;margin:0 0 6px;flex-wrap:wrap">
-        <md-outlined-text-field id="admin-pause-text" label="Текст паузы (необязательно)" maxlength="120" style="flex:1;min-width:160px"></md-outlined-text-field>
-        <md-filled-button class="btn btn-danger btn-sm" id="admin-pause" style="--md-filled-button-container-color:var(--md-sys-color-error-container);--md-filled-button-label-text-color:var(--md-sys-color-on-error-container)">Пауза казино</md-filled-button>
+      <div class="admin-seg" id="admin-seg" role="tablist" aria-label="Разделы админки">
+        <button class="admin-seg-btn is-on" type="button" role="tab" aria-selected="true" data-admin-seg="overview">Обзор</button>
+        <button class="admin-seg-btn" type="button" role="tab" aria-selected="false" data-admin-seg="players">Игроки</button>
+        <button class="admin-seg-btn" type="button" role="tab" aria-selected="false" data-admin-seg="money">Деньги</button>
+        <button class="admin-seg-btn" type="button" role="tab" aria-selected="false" data-admin-seg="promo">Промо</button>
+        <button class="admin-seg-btn" type="button" role="tab" aria-selected="false" data-admin-seg="logs">Логи</button>
       </div>
-      <h2 class="section-title">Оборот по дням</h2>
-      <div class="admin-chart" id="admin-chart"></div>
-      <h2 class="section-title">Топ игроков по обороту</h2>
-      <div class="list" id="admin-top"></div>
-      <h2 class="section-title">Пользователи</h2>
-      <md-outlined-text-field id="admin-search" type="search" label="Поиск по нику, @handle или UID" style="width:100%"></md-outlined-text-field>
-      <div class="list" id="admin-users" style="margin-top:10px"></div>
-      <h2 class="section-title">Депозиты</h2>
-      <div class="list" id="admin-deposits"></div>
-      <h2 class="section-title">Промокоды</h2>
-      <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px">
-        <select class="input" id="admin-promo-type" aria-label="Тип промокода" style="min-width:150px">
-          <option value="chips">Фишки (можно вывести)</option>
-          <option value="bonus">Бонус (только играть)</option>
-        </select>
-        <md-outlined-text-field id="admin-promo-amount" type="number" inputmode="numeric" label="Сумма" style="width:110px"></md-outlined-text-field>
-        <md-outlined-text-field id="admin-promo-uses" type="number" inputmode="numeric" label="Использований" style="width:140px"></md-outlined-text-field>
-        <md-outlined-text-field id="admin-promo-days" type="number" inputmode="numeric" label="Дней" style="width:90px"></md-outlined-text-field>
-        <md-filled-button class="btn btn-primary btn-sm" id="admin-promo-create">Создать</md-filled-button>
+
+      <div class="admin-panel" data-admin-panel="overview">
+        <div class="admin-tools">
+          <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-sync">Синхронизировать бюджет</md-filled-tonal-button>
+          <md-filled-tonal-button class="btn btn-tonal btn-sm" id="admin-queue">Обработать очередь</md-filled-tonal-button>
+        </div>
+        <div class="admin-tools">
+          <md-outlined-text-field id="admin-pause-text" label="Текст паузы" maxlength="120" style="flex:1;min-width:150px"></md-outlined-text-field>
+          <md-filled-button class="btn btn-danger btn-sm" id="admin-pause" style="--md-filled-button-container-color:var(--md-sys-color-error-container);--md-filled-button-label-text-color:var(--md-sys-color-on-error-container)">Пауза казино</md-filled-button>
+        </div>
+        <div id="admin-overview"></div>
+        <h2 class="section-title">Оборот по дням</h2>
+        <div class="admin-chart" id="admin-chart"></div>
+        <h2 class="section-title">Топ игроков по обороту</h2>
+        <div class="list" id="admin-top"></div>
       </div>
-      <div id="admin-promo-result" class="promo-created" hidden></div>
-      <div class="list" id="admin-promos"></div>
-      <h2 class="section-title">Заявки на вывод</h2>
-      <div class="list" id="admin-withdrawals"></div>
-      <h2 class="section-title">Последние раунды</h2>
-      <div class="row" style="gap:8px;margin-bottom:10px;flex-wrap:wrap">
-        <select class="input" id="admin-round-game" aria-label="Фильтр по игре" style="flex:1;min-width:130px">
-          <option value="">Все игры</option>
-          <option value="crash">Crash</option>
-          <option value="dice">Dice</option>
-          <option value="mines">Mines</option>
-          <option value="slots">Slots</option>
-          <option value="roulette">Roulette</option>
-          <option value="blackjack">Blackjack</option>
-          <option value="coinflip">CoinFlip</option>
-          <option value="hilo">Hi-Lo</option>
-        </select>
-        <select class="input" id="admin-round-status" aria-label="Фильтр по статусу" style="flex:1;min-width:130px">
-          <option value="">Любой статус</option>
-          <option value="settled">Завершён</option>
-          <option value="running">Идёт</option>
-          <option value="busted">Краш</option>
-          <option value="cashed">Кэшаут</option>
-        </select>
+
+      <div class="admin-panel" data-admin-panel="players" hidden>
+        <md-outlined-text-field id="admin-search" type="search" label="Поиск по нику, @handle или UID" style="width:100%"></md-outlined-text-field>
+        <div class="list" id="admin-users" style="margin-top:10px"></div>
       </div>
-      <div class="list" id="admin-rounds"></div>
-      <h2 class="section-title">Журнал действий</h2>
-      <div class="list" id="admin-actions"></div>
+
+      <div class="admin-panel" data-admin-panel="money" hidden>
+        <h2 class="section-title">Заявки на вывод</h2>
+        <div class="list" id="admin-withdrawals"></div>
+        <h2 class="section-title">Депозиты</h2>
+        <div class="list" id="admin-deposits"></div>
+      </div>
+
+      <div class="admin-panel" data-admin-panel="promo" hidden>
+        <h2 class="section-title">Новый промокод</h2>
+        <div class="admin-promo-form">
+          <select class="input" id="admin-promo-type" aria-label="Тип промокода" style="min-width:150px">
+            <option value="chips">Фишки (можно вывести)</option>
+            <option value="bonus">Бонус (только играть)</option>
+          </select>
+          <md-outlined-text-field id="admin-promo-amount" type="number" inputmode="numeric" label="Сумма" style="width:110px"></md-outlined-text-field>
+          <md-outlined-text-field id="admin-promo-uses" type="number" inputmode="numeric" label="Использований" style="width:140px"></md-outlined-text-field>
+          <md-outlined-text-field id="admin-promo-days" type="number" inputmode="numeric" label="Дней" style="width:90px"></md-outlined-text-field>
+          <md-filled-button class="btn btn-primary btn-sm" id="admin-promo-create">Создать</md-filled-button>
+        </div>
+        <div id="admin-promo-result" class="promo-created" hidden></div>
+        <h2 class="section-title">Существующие</h2>
+        <div class="list" id="admin-promos"></div>
+      </div>
+
+      <div class="admin-panel" data-admin-panel="logs" hidden>
+        <h2 class="section-title">Последние раунды</h2>
+        <div class="admin-tools">
+          <select class="input" id="admin-round-game" aria-label="Фильтр по игре" style="flex:1;min-width:130px">
+            <option value="">Все игры</option>
+            <option value="crash">Crash</option>
+            <option value="dice">Dice</option>
+            <option value="mines">Mines</option>
+            <option value="slots">Slots</option>
+            <option value="roulette">Roulette</option>
+            <option value="blackjack">Blackjack</option>
+            <option value="coinflip">CoinFlip</option>
+            <option value="hilo">Hi-Lo</option>
+          </select>
+          <select class="input" id="admin-round-status" aria-label="Фильтр по статусу" style="flex:1;min-width:130px">
+            <option value="">Любой статус</option>
+            <option value="settled">Завершён</option>
+            <option value="running">Идёт</option>
+            <option value="busted">Краш</option>
+            <option value="cashed">Кэшаут</option>
+          </select>
+        </div>
+        <div class="list" id="admin-rounds"></div>
+        <h2 class="section-title">Журнал действий</h2>
+        <div class="list" id="admin-actions"></div>
+      </div>
     </section>
 
     <section class="tab" id="tab-fair" hidden>
@@ -394,12 +418,12 @@
 </div>
 
 <script src="/md.js?v=2"></script>
-<script src="/js/core.js?v=15"></script>
+<script src="/js/core.js?v=16"></script>
 <script src="/js/games.js?v=10"></script>
-<script src="/js/wallet.js?v=10"></script>
+<script src="/js/wallet.js?v=11"></script>
 <script src="/js/social.js?v=11"></script>
 <script src="/js/profile.js?v=9"></script>
-<script src="/js/admin.js?v=9"></script>
-<script src="/js/init.js?v=9"></script>
+<script src="/js/admin.js?v=12"></script>
+<script src="/js/init.js?v=10"></script>
 </body>
 </html>

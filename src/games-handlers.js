@@ -1,5 +1,5 @@
 import { q, config, nowSec, nowMs, dayKey, json, HttpError, ensureWallet, appRow, fairFor, sanitizeRound } from "./core.js";
-import { debitChips, creditChips, checkBet, checkDaily, reserveExposure, releaseExposure, availableCap, processQueue, statePayload, reserveState } from "./wallet.js";
+import { debitChips, creditChips, checkBet, checkDaily, dailyLimit, reserveExposure, releaseExposure, availableCap, processQueue, statePayload, reserveState } from "./wallet.js";
 import { floatStream, sha256Hex, randomHex } from "./fair.js";
 import * as G from "./games.js";
 import { randomId } from "./crypto.js";
@@ -201,6 +201,7 @@ export async function beginRound(env, user, game, bet, idem, extra = {}) {
       user.id,
       day
     );
+    const dailyCap = (await dailyLimit(env, user.id)).limit;
     const reserved = await q.run(
       env.DB,
       "UPDATE limits SET wagered = wagered + ? WHERE user_id = ? AND day = ? AND wagered + ? <= ?",
@@ -208,12 +209,12 @@ export async function beginRound(env, user, game, bet, idem, extra = {}) {
       user.id,
       day,
       amount,
-      cfg.dailyWager
+      dailyCap
     );
     if (!reserved.meta.changes) {
       await releaseExposure(env, reservedExposure);
       reservedExposure = 0;
-      throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+      throw new HttpError(`Дневной лимит — ${dailyCap} фишек`, 400, "limit");
     }
     rollbackWager = async () => {
       await q.run(env.DB, "UPDATE limits SET wagered = MAX(0, wagered - ?) WHERE user_id = ? AND day = ?", amount, user.id, day);
@@ -582,6 +583,7 @@ export async function handleBlackjackDouble(env, user, body) {
     if (!demo) {
       const day = dayKey();
       await q.run(env.DB, "INSERT OR IGNORE INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, 0, 0)", user.id, day);
+      const dailyCap = (await dailyLimit(env, user.id)).limit;
       const reserved = await q.run(
         env.DB,
         "UPDATE limits SET wagered = wagered + ? WHERE user_id = ? AND day = ? AND wagered + ? <= ?",
@@ -589,9 +591,9 @@ export async function handleBlackjackDouble(env, user, body) {
         user.id,
         day,
         origBet,
-        cfg.dailyWager
+        dailyCap
       );
-      if (!reserved.meta.changes) throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+      if (!reserved.meta.changes) throw new HttpError(`Дневной лимит — ${dailyCap} фишек`, 400, "limit");
       reservedDay = true;
       const walletRow = await q.one(env.DB, "SELECT bonus_chips FROM wallets WHERE user_id = ?", user.id);
       const bonusAvailable = Math.max(0, walletRow ? Math.floor(walletRow.bonus_chips || 0) : 0);

@@ -115,6 +115,14 @@ export async function coinGrant(env, user, amount, note) {
   return M.grantCoins(env, token, amount, note);
 }
 
+// Daily limit escalation: the base limit can be raised twice per day.
+// First raise is free (+1500), the second costs 100 chips (+2500). After
+// that the limit stays put for the rest of the day — even for chips.
+export const LIMIT_STEPS = [
+  { add: 1500, cost: 0 },
+  { add: 2500, cost: 100 },
+];
+
 export async function dailyLimit(env, userId) {
   const day = dayKey();
   const row =
@@ -123,7 +131,52 @@ export async function dailyLimit(env, userId) {
       won: 0,
       lost: 0,
     };
-  return { ...row, day, limit: config(env).dailyWager };
+  const base = config(env).dailyWager;
+  const steps = Math.max(0, Math.min(LIMIT_STEPS.length, Number(row.limit_steps) || 0));
+  const extra = Math.max(0, Number(row.limit_extra) || 0);
+  return {
+    ...row,
+    day,
+    base,
+    steps,
+    limit: base + extra,
+    canIncrease: steps < LIMIT_STEPS.length,
+    next: LIMIT_STEPS[steps] || null,
+  };
+}
+
+export async function handleLimitIncrease(env, user) {
+  if (user.demo_mode) throw new HttpError("В демо-режиме лимит не повышается", 400);
+  const day = await dailyLimit(env, user.id);
+  if (day.wagered < day.limit) throw new HttpError("Дневной лимит ещё не исчерпан", 400, "limit_open");
+  const step = LIMIT_STEPS[day.steps];
+  if (!step) {
+    throw new HttpError("Сегодня лимит больше не повышаем — лучше остановиться. Завтра лимит обновится.", 400, "limit_max");
+  }
+  const res = await q.run(
+    env.DB,
+    "UPDATE limits SET limit_extra = limit_extra + ?, limit_steps = limit_steps + 1 WHERE user_id = ? AND day = ? AND limit_steps = ?",
+    step.add,
+    user.id,
+    day.day,
+    day.steps
+  );
+  if (!res.meta.changes) throw new HttpError("Лимит уже обновлён — обнови экран", 409, "limit_conflict");
+  if (step.cost) {
+    try {
+      await debitChips(env, user.id, step.cost);
+    } catch (error) {
+      await q.run(
+        env.DB,
+        "UPDATE limits SET limit_extra = limit_extra - ?, limit_steps = limit_steps - 1 WHERE user_id = ? AND day = ?",
+        step.add,
+        user.id,
+        day.day
+      );
+      throw error;
+    }
+  }
+  return statePayload(env, user);
 }
 
 export function checkBet(env, user, bet) {
@@ -139,10 +192,9 @@ export function checkBet(env, user, bet) {
 }
 
 export async function checkDaily(env, userId, bet) {
-  const cfg = config(env);
   const day = await dailyLimit(env, userId);
-  if (day.wagered + bet > cfg.dailyWager) {
-    throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+  if (day.wagered + bet > day.limit) {
+    throw new HttpError(`Дневной лимит — ${day.limit} фишек`, 400, "limit");
   }
 }
 

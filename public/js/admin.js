@@ -2,8 +2,23 @@
 
 let adminSearchTimer = 0;
 
+function setAdminSeg(seg) {
+  const panels = $$("[data-admin-panel]");
+  if (!panels.length) return;
+  const known = panels.map((p) => p.dataset.adminPanel);
+  const active = known.includes(seg) ? seg : "overview";
+  S.adminSeg = active;
+  panels.forEach((p) => (p.hidden = p.dataset.adminPanel !== active));
+  $$("#admin-seg [data-admin-seg]").forEach((b) => {
+    const on = b.dataset.adminSeg === active;
+    b.classList.toggle("is-on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+}
+
 async function loadAdmin() {
   if (!S.data || !S.data.user || !S.data.user.isAdmin) return;
+  setAdminSeg(S.adminSeg || "overview");
   const q = ($("#admin-search")?.value || "").trim();
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -45,32 +60,45 @@ function renderAdmin(admin) {
     pauseBtn.textContent = o.paused ? "Снять паузу" : "Пауза казино";
     pauseBtn.className = o.paused ? "btn btn-primary btn-sm" : "btn btn-danger btn-sm";
   }
-  $("#admin-overview").innerHTML = [
-    ["Бюджет банка", `${fmt(o.budget)} M`],
-    ["Свободный резерв", `${fmt(o.reserve)} M`],
-    [`Доступно для ставок · ${o.reservePct || 50}%`, `${fmt(o.available)} M`],
-    ["Фишки игроков", fmt(o.chips)],
-    ["В очереди", `${fmt(o.pending)} M · ${o.queue}`],
+  const t = o.today;
+  const all = o.allTime;
+  const rtp = t.wagered ? Math.round((t.won / t.wagered) * 100) : 0;
+  const avgBet = t.rounds ? Math.round(t.wagered / t.rounds) : 0;
+  const kpis = [
+    ["Бюджет банка", `${fmt(o.budget)} M`, "весь банк казино"],
+    ["Резерв", `${fmt(o.reserve)} M`, "не в игре"],
+    ["Доступно", `${fmt(o.available)} M`, `${o.reservePct || 50}% резерва · нажми, чтобы изменить`, true],
+    ["Фишки", fmt(o.chips), "на балансах игроков"],
+    ["Доход сегодня", `${fmt(t.profit || 0)} M`, "проигрыши + комиссии"],
+    ["Очередь", `${fmt(o.pending)} M`, `${o.queue} заявок`],
+  ];
+  const minis = [
     ["Игроков", fmt(o.users)],
-    ["Раундов сегодня", fmt(o.today.rounds || 0)],
-    ["Демо-раундов сегодня", fmt(o.today.demoRounds || 0)],
-    ["Открыто раундов", fmt(o.openRounds || 0)],
-    ["Оборот сегодня", `${fmt(o.today.wagered)} M`],
-    ["Выиграно сегодня", `${fmt(o.today.won)} M`],
-    ["Проиграно сегодня", `${fmt(o.today.lost)} M`],
-    ["Доход сегодня", `${fmt(o.today.profit || 0)} M`],
-    ["Комиссии сегодня", `${fmt(o.today.fees || 0)} M`],
-    ["Депозитов сегодня", `${fmt(o.today.deposits || 0)} · ${fmt(o.today.depositsTotal || 0)} M`],
-    ["Оборот всего", `${fmt(o.allTime ? o.allTime.wagered : 0)} M`],
-    ["Комиссии собрано", `${fmt(o.allTime ? o.allTime.feesCollected : 0)} M`],
-    ["Комиссия сейчас", `${((o.feeBps || 0) / 100).toFixed(0)}%`],
-    ["Пауза", o.paused ? "ВКЛ" : "выкл"],
-  ]
-    .map(([k, v]) => {
-      const clickable = k.startsWith("Доступно для ставок");
-      return `<div class="stat${clickable ? " clickable" : ""}"${clickable ? ` data-admin-action="reserve-pct" data-pct="${Number(o.reservePct || 50)}" title="Нажми, чтобы изменить процент резерва" role="button" tabindex="0"` : ""}><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div></div>`;
-    })
-    .join("");
+    ["Оборот сегодня", `${fmt(t.wagered)} M`],
+    ["Выиграно", `${fmt(t.won)} M`],
+    ["Проиграно", `${fmt(t.lost)} M`],
+    ["Комиссии", `${fmt(t.fees || 0)} M`],
+    ["Депозиты", `${fmt(t.deposits || 0)} · ${fmt(t.depositsTotal || 0)} M`],
+    ["Раунды", fmt(t.rounds || 0)],
+    ["Демо", fmt(t.demoRounds || 0)],
+    ["Открыто", fmt(o.openRounds || 0)],
+    ["Средняя ставка", fmt(avgBet)],
+    ["RTP сегодня", `${rtp}%`],
+    ["Оборот всего", `${fmt(all.wagered)} M`],
+    ["Комиссии собрано", `${fmt(all.feesCollected)} M`],
+    ["Комиссия", `${((o.feeBps || 0) / 100).toFixed(0)}%`],
+    ["Статус", o.paused ? "Пауза ВКЛ" : "Работает"],
+  ];
+  $("#admin-overview").innerHTML = `
+    <div class="kpi-row">${kpis
+      .map(
+        ([k, v, sub, clickable]) =>
+          `<div class="kpi${clickable ? " clickable" : ""}"${clickable ? ` data-admin-action="reserve-pct" data-pct="${Number(o.reservePct || 50)}" title="Нажми, чтобы изменить процент резерва" role="button" tabindex="0"` : ""}><div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(String(v))}</div><div class="s">${escapeHtml(sub)}</div></div>`
+      )
+      .join("")}</div>
+    <div class="mini-stats">${minis
+      .map(([k, v]) => `<span class="mini">${escapeHtml(k)} <b>${escapeHtml(String(v))}</b></span>`)
+      .join("")}</div>`;
   const series = Array.isArray(o.series) ? o.series : [];
   const maxW = Math.max(1, ...series.map((d) => d.wagered || 0));
   $("#admin-chart").innerHTML = series.length
@@ -94,7 +122,7 @@ function renderAdmin(admin) {
         .map((u) => {
           const paused = u.self_exclude_until && u.self_exclude_until > Date.now() / 1000;
           const sub = `${u.handle ? `@${escapeHtml(u.handle)} · ` : ""}фишки ${fmt(u.chips)} · коины ${fmt(u.coins)}${paused ? " · пауза" : ""}`;
-          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${escapeHtml(u.nickname || u.handle || "Игрок")}</b>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</md-filled-tonal-button><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</md-filled-tonal-button><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</md-outlined-button><md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять</md-outlined-button></span></div>`;
+          return `<div class="li-item"><span class="li-ava">${adminAva(u.avatar)}</span><span class="li-main"><b class="${u.admin ? "grad-name" : ""}">${escapeHtml(u.nickname || u.handle || "Игрок")}</b>${u.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<small>${sub}</small></span><span class="admin-btns"><input class="input admin-delta" type="number" inputmode="numeric" value="100" min="0" aria-label="Сумма фишек" data-for="${escapeAttr(u.id)}"><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="1">＋</md-filled-tonal-button><md-filled-tonal-button class="btn btn-tonal btn-sm" data-admin-action="chips" data-user-id="${escapeAttr(u.id)}" data-sign="-1">－</md-filled-tonal-button>${paused ? `<md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="0">Снять паузу</md-outlined-button>` : `<md-outlined-button class="btn btn-outline btn-sm" data-admin-action="exclude" data-user-id="${escapeAttr(u.id)}" data-days="1">Пауза 24ч</md-outlined-button>`}</span></div>`;
         })
         .join("")
     : `<div class="empty">Пользователи не найдены.</div>`;

@@ -145,6 +145,8 @@ CREATE TABLE IF NOT EXISTS limits (
   wagered INTEGER DEFAULT 0,
   won INTEGER DEFAULT 0,
   lost INTEGER DEFAULT 0,
+  limit_extra INTEGER DEFAULT 0,
+  limit_steps INTEGER DEFAULT 0,
   PRIMARY KEY (user_id, day)
 );
 

@@ -47,6 +47,19 @@ function renderBalances() {
   $("#game-chips").textContent = chips;
 }
 
+function limitIncreaseButton() {
+  if (!S.data || S.data.demoMode) return "";
+  const day = S.data.day || {};
+  if (!day.limit || day.wagered < day.limit) return "";
+  const next = day.next;
+  const hint = next
+    ? next.cost
+      ? `${fmt(next.cost)} фишек → +${fmt(next.add)}`
+      : `бесплатно +${fmt(next.add)}`
+    : "больше не повышаем сегодня";
+  return `<div class="limit-inc-row"><button class="btn btn-sm btn-outline" type="button" data-limit-increase>Увеличение лимита</button><span class="limit-inc-hint">${hint}</span></div>`;
+}
+
 function renderDaily() {
   if (!S.data) return;
   const day = S.data.day || { wagered: 0, limit: (S.data.config && S.data.config.dailyWager) || 0 };
@@ -54,7 +67,60 @@ function renderDaily() {
   $("#daily-card").innerHTML = `
     <div style="display:flex;justify-content:space-between"><span>Дневной лимит ставок</span><b>${fmt(day.wagered)} / ${fmt(day.limit)}</b></div>
     <div class="bar"><i style="width:${pct}%"></i></div>
-    <div>Осталось ${fmt(Math.max(0, day.limit - day.wagered))} фишек на сегодня</div>`;
+    <div>Осталось ${fmt(Math.max(0, day.limit - day.wagered))} фишек на сегодня</div>${limitIncreaseButton()}`;
+}
+
+function openLimitIncrease() {
+  const d = S.data;
+  if (!d) return;
+  if (d.demoMode) return toast("В демо-режиме лимит не повышается");
+  const day = d.day || {};
+  const step = Number(day.steps || 0);
+  if (!day.next || step >= 2) {
+    openSheet(
+      "Дневной лимит",
+      `<p class="limit-warn lead">Сегодня лучше остановиться.</p>
+       <p class="limit-warn">Лимит больше не повышается — даже за фишки. Он обновится завтра, а игра никуда не денется.</p>
+       <md-filled-tonal-button class="btn btn-tonal" data-close>Понятно</md-filled-tonal-button>`
+    );
+    return;
+  }
+  const cost = Number(day.next.cost || 0);
+  const add = Number(day.next.add || 0);
+  const nextLimit = Number(day.limit || 0) + add;
+  const serious = step === 1;
+  const body = serious
+    ? `<p class="limit-warn lead">Это уже не остановка.</p>
+       <p class="limit-warn">Ты второй раз за сегодня просишь поднять лимит — значит, игра перестала быть просто развлечением.</p>
+       <p class="limit-warn">Продолжение может стоить дорого: ставь только то, что готов потерять. Повышение обойдётся в <b>${fmt(cost)} фишек</b>, добавит <b>+${fmt(add)}</b>, лимит станет ${fmt(nextLimit)}. Это последнее повышение на сегодня.</p>`
+    : `<p class="limit-warn lead">Остановись вовремя.</p>
+       <p class="limit-warn">Дневной лимит — это защита от импульсивных решений, а не препятствие. Приложение не отвечает за твои дальнейшие ставки и потери.</p>
+       <p class="limit-warn">Если решишь продолжить, лимит на сегодня вырастет на <b>${fmt(add)}</b> (до ${fmt(nextLimit)}) — бесплатно, но только один раз.</p>`;
+  openSheet(
+    "Увеличение лимита",
+    `${body}
+     <div class="limit-actions">
+       <md-filled-tonal-button class="btn btn-tonal" data-close>Остановиться</md-filled-tonal-button>
+       <md-filled-button class="btn btn-primary" id="limit-inc-go">${cost ? `Заплатить ${fmt(cost)} и увеличить` : "Увеличить лимит"}</md-filled-button>
+     </div>
+     <p class="sheet-note">${serious ? "Это последний шаг: после него лимит останется прежним до конца дня." : "Следующее повышение будет платным и серьёзнее."}</p>`
+  );
+  const go = $("#limit-inc-go");
+  if (go) {
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      try {
+        const data = await api("/api/wallet/limit", {});
+        apply(data);
+        closeSheet();
+        toast(`Лимит увеличен до ${fmt(data.day.limit)} фишек`);
+      } catch (error) {
+        toast(error.message);
+        go.disabled = false;
+        try { apply(await api("/api/state")); } catch {}
+      }
+    });
+  }
 }
 
 function renderWallet() {
@@ -105,7 +171,7 @@ function renderWallet() {
     <div class="row"><span>Проигрыш</span><b>${fmt(day.lost)}</b></div>
     <div class="row" style="margin-top:6px"><span>Комиссия на вывод</span><b>${feePct}%</b></div>
     <div class="row"><span>Следующее обновление комиссии</span><b>${next || "каждый час"}</b></div>
-    <div class="row" style="margin-top:6px"><span>Максимальный выигрыш за раунд</span><b>${fmt(d.config.maxWin)}</b></div>`;
+    <div class="row" style="margin-top:6px"><span>Максимальный выигрыш за раунд</span><b>${fmt(d.config.maxWin)}</b></div>${limitIncreaseButton()}`;
   $("#mock-tools").hidden = !d.config.mock;
 }
 
