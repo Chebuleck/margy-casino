@@ -161,3 +161,48 @@ test("mock login redirects to / with an HttpOnly cookie and no fragment token", 
   assert.match(cookie, /HttpOnly/);
   close();
 });
+
+test("web auth callback completes against a working Margy ID and sets the session cookie", async () => {
+  const http = await import("node:http");
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/api/oauth/token") {
+        assert.match(body, /"code":"good-code"/);
+        res.end(JSON.stringify({ access_token: "at-regress", token_type: "Bearer", scope: "profile" }));
+      } else if (req.url === "/api/oauth/userinfo") {
+        assert.equal(req.headers.authorization, "Bearer at-regress");
+        res.end(JSON.stringify({ user: { uid: "regress-uid", username: "regress", display_name: "Regress" } }));
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  const { env, close } = createEnv({
+    schemaPath,
+    overrides: { MOCK_MARGY: "0", MARGY_ID_URL: `http://127.0.0.1:${port}` },
+  });
+  try {
+    const state = "web-state-working-margy";
+    await seedState(env, state, await sha256Hex("nonce-ok"));
+    const res = await call(env, `/auth/callback?code=good-code&state=${state}`, {
+      Cookie: "mc_state=nonce-ok",
+    });
+    assert.equal(res.status, 302, "callback must redirect, not 500");
+    assert.equal(res.headers.get("Location"), "/");
+    const cookie = res.headers.get("Set-Cookie") || "";
+    assert.match(cookie, /^mc_session=/);
+    assert.match(cookie, /HttpOnly/);
+    const row = await env.DB.prepare("SELECT * FROM users WHERE margy_uid = ?").bind("regress-uid").first();
+    assert.ok(row, "user row must be created");
+    assert.equal(row.handle, "regress");
+  } finally {
+    close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
