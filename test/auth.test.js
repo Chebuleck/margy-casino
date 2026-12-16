@@ -206,3 +206,24 @@ test("web auth callback completes against a working Margy ID and sets the sessio
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("logging in on a second client keeps other live sessions valid", async () => {
+  const { env, close } = createEnv({ schemaPath });
+  try {
+    const login = async () => {
+      const res = await call(env, "/api/mock/login?user=alice");
+      assert.equal(res.status, 302);
+      return /mc_session=([^;]+)/.exec(res.headers.get("Set-Cookie") || "")[1];
+    };
+    const appToken = await login();
+    const webToken = await login();
+    assert.ok(appToken && webToken);
+    assert.notEqual(appToken, webToken);
+    const appState = await call(env, "/api/state", { Cookie: `mc_session=${appToken}` });
+    const webState = await call(env, "/api/state", { Cookie: `mc_session=${webToken}` });
+    assert.equal(appState.status, 200, "app session must survive a web login");
+    assert.equal(webState.status, 200, "web session must be valid");
+  } finally {
+    close();
+  }
+});
