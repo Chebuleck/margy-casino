@@ -309,10 +309,9 @@ async function pvpCancel(id) {
 }
 
 function openPvp(id) {
-  const gameEl = $("#game");
-  if (gameEl) gameEl.hidden = true;
+  hideScreenNow($("#game"));
   const screen = $("#pvp-screen");
-  if (screen) screen.hidden = false;
+  if (screen) showScreen(screen);
   pvpUi.matchId = id;
   pvpUi.lastJson = "";
   fetchPvpMatch();
@@ -326,7 +325,7 @@ function closePvp() {
   pvpUi.timer = null;
   pvpUi.matchId = null;
   const screen = $("#pvp-screen");
-  if (screen) screen.hidden = true;
+  if (screen) hideScreen(screen);
   loadPvp();
 }
 

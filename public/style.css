@@ -1164,3 +1164,88 @@ body{overflow-x:hidden}
   .lb-period{min-height:26px;padding:0 9px;font-size:11px}
   .lb-menu button{padding:9px 10px;font-size:12px}
 }
+
+/* ===== Motion pass: livelier everywhere (transform/opacity only) ===== */
+@keyframes riseIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes popIn{0%{opacity:0;transform:scale(.92)}62%{transform:scale(1.03)}100%{opacity:1;transform:scale(1)}}
+@keyframes navPop{0%{transform:scale(.86)}62%{transform:scale(1.09)}100%{transform:scale(1)}}
+@keyframes bumpUp{0%{transform:scale(1)}34%{transform:scale(1.13)}100%{transform:scale(1)}}
+@keyframes crownGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(255,216,77,.35))}50%{filter:drop-shadow(0 0 12px rgba(255,216,77,.8))}}
+@keyframes fabGlow{0%,100%{filter:drop-shadow(0 8px 16px rgba(154,214,201,.2))}50%{filter:drop-shadow(0 10px 28px rgba(154,214,201,.5))}}
+@keyframes rankGlow{0%,100%{box-shadow:0 0 0 0 rgba(154,214,201,0)}50%{box-shadow:0 0 16px 2px rgba(154,214,201,.4)}}
+@keyframes shimmerBar{0%{transform:translateX(-130%)}100%{transform:translateX(340%)}}
+@keyframes floatY{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes artFloat{0%,100%{transform:rotate(-8deg) translateY(0)}50%{transform:rotate(-5deg) translateY(-5px)}}
+@keyframes screenIn{from{opacity:0;transform:translateY(18px) scale(.988)}to{opacity:1;transform:none}}
+@keyframes sheetDown{to{transform:translateY(26%);opacity:.55}}
+@keyframes fadeOut{to{opacity:0}}
+
+/* Cascade entrance when a tab becomes visible (replays because sections are display:none while hidden) */
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *{animation:riseIn .45s var(--motion-ease) both}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(2){animation-delay:.045s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(3){animation-delay:.09s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(4){animation-delay:.135s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(5){animation-delay:.18s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(6){animation-delay:.225s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(7){animation-delay:.27s}
+:is(#tab-games,#tab-wallet,#tab-social,#tab-profile,#tab-fair,#tab-admin) > *:nth-child(n+8){animation-delay:.31s}
+
+/* Login + welcome entrance */
+.login>.login-mark{animation:riseIn .5s var(--motion-ease) both}
+.login>h1{animation:riseIn .5s var(--motion-ease) .05s both}
+.login>.login-sub{animation:riseIn .5s var(--motion-ease) .1s both}
+.login>md-filled-button{animation:riseIn .5s var(--motion-ease) .16s both}
+.login>.login-error:not([hidden]),.login>#mock-box:not([hidden]){animation:popIn .4s var(--motion-spring) both}
+.login>.fine{animation:riseIn .5s var(--motion-ease) .22s both}
+.welcome-games>div{animation:popIn .45s var(--motion-spring) both}
+.welcome-games>div:nth-child(2){animation-delay:.04s}
+.welcome-games>div:nth-child(3){animation-delay:.08s}
+.welcome-games>div:nth-child(4){animation-delay:.12s}
+.welcome-games>div:nth-child(5){animation-delay:.16s}
+.welcome-games>div:nth-child(6){animation-delay:.2s}
+.welcome-games>div:nth-child(7){animation-delay:.24s}
+.welcome-games>div:nth-child(8){animation-delay:.28s}
+
+/* Nav + screens */
+.navbtn.active svg{animation:navPop .34s var(--motion-spring)}
+.game-screen{animation:screenIn .28s var(--motion-ease)}
+.brand svg{transition:transform .18s var(--motion-spring)}
+.brand:active svg{transform:rotate(-9deg) scale(.92)}
+
+/* Balance bump on change (class added from JS) */
+.bump{animation:bumpUp .45s var(--motion-spring)}
+
+/* Persistent glow accents */
+.section-title::before{animation:dotPulse 3.4s ease-in-out infinite}
+.creator-crown svg{animation:crownGlow 3s ease-in-out infinite}
+.navfab{animation:fabGlow 4.6s ease-in-out infinite}
+.lb-row:first-child .lb-rank{animation:rankGlow 2.8s ease-in-out infinite}
+.empty svg{animation:floatY 3.6s ease-in-out infinite}
+.gcard-art{animation:artFloat 8s ease-in-out infinite}
+.game-card:nth-child(2) .gcard-art{animation-delay:.6s}
+.game-card:nth-child(3) .gcard-art{animation-delay:1.2s}
+.game-card:nth-child(4) .gcard-art{animation-delay:1.8s}
+.game-card:nth-child(5) .gcard-art{animation-delay:2.4s}
+.game-card:nth-child(6) .gcard-art{animation-delay:3s}
+.game-card:nth-child(7) .gcard-art{animation-delay:3.6s}
+.game-card:nth-child(8) .gcard-art{animation-delay:4.2s}
+
+/* Daily progress shimmer */
+.bar i{position:relative;overflow:hidden}
+.bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.45) 50%,transparent 80%);animation:shimmerBar 2.8s ease-in-out infinite;pointer-events:none}
+
+/* Press feedback + hover lift */
+.chipbtn,.menu-item,.stat.clickable,.theme-opt,.lb-period{transition:transform .12s var(--motion-ease),background .2s var(--motion-ease),border-color .2s var(--motion-ease),color .2s var(--motion-ease)}
+.chipbtn:active,.menu-item:active,.theme-opt:active,.lb-period:active{transform:scale(.965)}
+.menu-item,.wallet-card,.stat,.limit-card,.li-item{transition:transform .18s var(--motion-ease),border-color .2s var(--motion-ease),background .2s var(--motion-ease)}
+@media (hover:hover){
+  .menu-item:hover,.wallet-card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--md-sys-color-primary) 35%,var(--md-sys-color-outline-variant))}
+  .lb-row[data-player]:hover,.feed-row:hover{background:rgba(255,255,255,.05)}
+  .rnum:hover,.robet:hover{transform:translateY(-1px)}
+}
+
+/* Sheet closing animation (class added from JS) */
+.sheet.closing .sheet-panel{animation:sheetDown .17s ease forwards}
+.sheet.closing .sheet-backdrop{animation:fadeOut .17s ease forwards}
+@keyframes screenOut{to{opacity:0;transform:translateY(18px) scale(.99)}}
+.game-screen.closing{animation:screenOut .17s ease forwards;pointer-events:none}

@@ -78,7 +78,7 @@ function openGame(id) {
   if (!meta) return;
   S.game = id;
   $("#game-title").textContent = meta.name;
-  $("#game").hidden = false;
+  showScreen($("#game"));
   $("#game-body").scrollTop = 0;
   renderGame();
 }
@@ -88,7 +88,7 @@ function closeGame() {
   stopCrash();
   clearInterval(S.dice.timer);
   clearInterval(S.slots.timer);
-  $("#game").hidden = true;
+  hideScreen($("#game"));
   S.game = null;
 }
 

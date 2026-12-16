@@ -354,7 +354,7 @@ function showLogin() {
   hideBoot();
   $("#login").hidden = false;
   $("#app").hidden = true;
-  $("#game").hidden = true;
+  hideScreenNow($("#game"));
 }
 
 function showApp() {
@@ -434,18 +434,52 @@ function setTab(tab) {
 }
 
 function openSheet(title, html, kind = "") {
+  clearTimeout(closeSheet._timer);
+  const sheet = $("#sheet");
+  sheet.classList.remove("closing");
   $("#sheet-title").textContent = title;
   $("#sheet-body").innerHTML = html;
-  $("#sheet").hidden = false;
+  sheet.hidden = false;
   document.body.style.overflow = "hidden";
   S.sheetKind = kind;
   $$("[data-close]", $("#sheet-body")).forEach((b) => b.addEventListener("click", closeSheet));
 }
 
+function showScreen(el) {
+  if (!el) return;
+  clearTimeout(el._hideTimer);
+  el.classList.remove("closing");
+  el.hidden = false;
+}
+
+function hideScreen(el) {
+  if (!el || el.hidden) return;
+  el.classList.add("closing");
+  clearTimeout(el._hideTimer);
+  el._hideTimer = setTimeout(() => {
+    el.hidden = true;
+    el.classList.remove("closing");
+  }, 170);
+}
+
+function hideScreenNow(el) {
+  if (!el) return;
+  clearTimeout(el._hideTimer);
+  el.classList.remove("closing");
+  el.hidden = true;
+}
+
 function closeSheet() {
-  $("#sheet").hidden = true;
-  document.body.style.overflow = "";
-  S.sheetKind = "";
+  const sheet = $("#sheet");
+  if (!sheet || sheet.hidden) return;
+  sheet.classList.add("closing");
+  clearTimeout(closeSheet._timer);
+  closeSheet._timer = setTimeout(() => {
+    sheet.hidden = true;
+    sheet.classList.remove("closing");
+    document.body.style.overflow = "";
+    S.sheetKind = "";
+  }, 170);
 }
 
 function hideBoot() {

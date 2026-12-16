@@ -19,12 +19,29 @@ function animateValue(el, to) {
   el._raf = requestAnimationFrame(step);
 }
 
+function bump(el) {
+  if (!el) return;
+  el.classList.remove("bump");
+  void el.offsetWidth;
+  el.classList.add("bump");
+  clearTimeout(el._bumpTimer);
+  el._bumpTimer = setTimeout(() => el.classList.remove("bump"), 500);
+}
+
 function renderBalances() {
   if (!S.data) return;
   const chips = fmt(S.data.chips);
   const coins = fmt(S.data.coins);
-  $("#chips-value").textContent = chips;
-  $("#coins-value").textContent = coins;
+  const chipsEl = $("#chips-value");
+  const coinsEl = $("#coins-value");
+  if (chipsEl && chipsEl.textContent !== chips) {
+    chipsEl.textContent = chips;
+    bump($("#chips-pill"));
+  }
+  if (coinsEl && coinsEl.textContent !== coins) {
+    coinsEl.textContent = coins;
+    bump($("#coins-pill"));
+  }
   animateValue($("#hero-chips"), Number(S.data.chips || 0));
   $("#hero-coins").textContent = coins;
   $("#game-chips").textContent = chips;
