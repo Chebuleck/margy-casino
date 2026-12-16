@@ -52,6 +52,13 @@ class MainActivity : Activity() {
                 return true
             }
 
+            override fun onPageFinished(view: WebView, url: String?) {
+                // Persist cookies right away: Chromium batches cookie writes and
+                // a swipe from recents can kill the process before the fresh
+                // mc_session lands on disk, leaving a stale login cookie behind.
+                flushCookies()
+            }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url != null && isAllowed(url)) showingOffline = false
             }
@@ -80,6 +87,16 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intentUrl(intent)?.let { webView.loadUrl(it) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        flushCookies()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        flushCookies()
     }
 
     override fun onResume() {
@@ -111,8 +128,13 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        flushCookies()
         webView.destroy()
         super.onDestroy()
+    }
+
+    private fun flushCookies() {
+        runCatching { CookieManager.getInstance().flush() }
     }
 
     private fun isAllowed(url: String): Boolean {
