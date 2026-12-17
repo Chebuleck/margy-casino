@@ -387,18 +387,10 @@ test("unauthenticated calls are rejected", async () => {
 
 ;
 
-test("coinflip settles with exact balance math", async () => {
+test("coinflip is gone", async () => {
   const { alice, close } = await setup();
-  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "cf-dep" });
-  const before = (await alice.get("/api/state")).data.chips;
   const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "cf-1" });
-  assert.equal(flip.status, 200);
-  const round = flip.data.round;
-  assert.equal(round.game, "coinflip");
-  assert.ok(round.payout === 0 || round.payout === 19);
-  assert.equal(round.result.win, round.payout > 0);
-  const after = (await alice.get("/api/state")).data.chips;
-  assert.equal(after, before - 10 + round.payout);
+  assert.equal(flip.status, 404);
   close();
 });
 
@@ -474,7 +466,7 @@ test("demo mode money is fully isolated from real balance", async () => {
   assert.equal(depBlocked.status, 400);
   const wdBlocked = await alice.post("/api/wallet/withdraw", { amount: 100, idem: "demo-wd" });
   assert.equal(wdBlocked.status, 400);
-  const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "demo-flip" });
+  const flip = await alice.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "demo-flip" });
   assert.equal(flip.status, 200);
   const demoAfterFlip = 5000 - 10 + flip.data.round.payout;
   assert.equal(flip.data.chips, demoAfterFlip);
@@ -603,7 +595,7 @@ test("promo codes: chips type withdrawable, bonus type wagered first", async () 
   assert.equal(bonusRedeemed.data.chips, 1250);
   const tooMuch = await alice.post("/api/wallet/withdraw", { amount: 1300, idem: "pr-wd-big" });
   assert.equal(tooMuch.status, 400);
-  const flip = await alice.post("/api/games/coinflip", { bet: 10, choice: "heads", idem: "pr-flip" });
+  const flip = await alice.post("/api/games/dice", { bet: 10, target: 50, direction: "over", idem: "pr-flip" });
   assert.equal(flip.status, 200);
   const payout = flip.data.round.payout;
   const bonusCredit = Math.min(10, payout);

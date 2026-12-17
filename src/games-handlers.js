@@ -113,7 +113,7 @@ export async function settleStuckInstant(env) {
   const rows =
     (await q.all(
       env.DB,
-      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette', 'coinflip') AND status = 'running' AND created_at < ? LIMIT 20",
+      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette') AND status = 'running' AND created_at < ? LIMIT 20",
       nowSec() - 120
     )).results || [];
   for (const row of rows) {
@@ -388,21 +388,6 @@ export async function handleSlots(env, user, body) {
   const payout = pay * started.round.bet;
   const result = { symbols, pay, win: pay > 0 };
   const round = await finishInstant(env, started.round, payout, result, pay);
-  return statePayload(env, user, { round: sanitizeRound(round) });
-}
-
-export async function handleCoinFlip(env, user, body) {
-  const choice = body.choice === "tails" ? "tails" : "heads";
-  const clientSeed = String(body.clientSeed || "").slice(0, 64);
-  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
-  const started = await beginRound(env, user, "coinflip", body.bet, body.idem, { state: { choice } });
-  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
-  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, 1);
-  const side = G.coinFlipSide(floats[0]);
-  const win = side === choice;
-  const multiplier = win ? G.COINFLIP_MULTIPLIER : 0;
-  const payout = win ? Math.floor(started.round.bet * multiplier) : 0;
-  const round = await finishInstant(env, started.round, payout, { choice, side, win, multiplier }, multiplier);
   return statePayload(env, user, { round: sanitizeRound(round) });
 }
 

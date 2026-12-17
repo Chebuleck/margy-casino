@@ -1,7 +1,7 @@
 import { q, config, nowSec, json, HttpError, sameOrigin, clientIp, enforceRate, readJson } from "./core.js";
 import { requireUser, authError, handleAuthStart, handleAuthCallback, handleAuthCodeExchange, handleAuthLogout, handleMockLogin } from "./auth.js";
 import { handleState, handleLeaderboard, handleLimitIncrease, handlePromoRedeem, handleDeposit, handleWithdraw, handleCancelWithdraw, handleFaucet, handleSetSeed, handlePublicProfile, handleDemoToggle, handleSelfExclude, processQueue, syncBudget, reconcileExposureCounter } from "./wallet.js";
-import { handleDice, handleSlots, handleCoinFlip, handleHiloStart, handleHiloGuess, handleBlackjackStart, handleBlackjackHit, handleBlackjackDouble, handleBlackjackStand, handleRoulette, handleMinesStart, handleMinesPick, handleMinesCashout, handleCrashStart, handleCrashStatus, handleCrashCashout, settleStaleCrash, settleStuckInstant, settleStuckRounds, settleCrashMissingPoint } from "./games-handlers.js";
+import { handleDice, handleSlots, handleHiloStart, handleHiloGuess, handleBlackjackStart, handleBlackjackHit, handleBlackjackDouble, handleBlackjackStand, handleRoulette, handleMinesStart, handleMinesPick, handleMinesCashout, handleCrashStart, handleCrashStatus, handleCrashCashout, settleStaleCrash, settleStuckInstant, settleStuckRounds, settleCrashMissingPoint } from "./games-handlers.js";
 import { handlePvpCreate, handlePvpList, handlePvpMine, handlePvpGet, handlePvpJoin, handlePvpCancel, handlePvpMove, handlePvpQueue, handlePvpQueueStatus, handlePvpQueuePoll, handlePvpQueueLeave, pvpCleanupExpired, pvpCronDurakSweep } from "./pvp-handlers.js";
 import { handleAdminPanel, handleAdminAction } from "./admin.js";
 import { ensureSchema } from "./db.js";
@@ -124,7 +124,6 @@ async function route(request, env) {
       if (sub === "move" && method === "POST") return json(await handlePvpMove(env, user, pid, body));
     }
     if (path.startsWith("/api/players/") && method === "GET") return handlePublicProfile(env, user, url);
-    if (path === "/api/games/coinflip" && method === "POST") return json(await handleCoinFlip(env, user, body));
     if (path === "/api/games/hilo/start" && method === "POST") return json(await handleHiloStart(env, user, body));
     if (path === "/api/games/hilo/guess" && method === "POST") return json(await handleHiloGuess(env, user, body));
     if (path === "/api/games/blackjack/start" && method === "POST") return json(await handleBlackjackStart(env, user, body));

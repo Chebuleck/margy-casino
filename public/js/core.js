@@ -16,9 +16,8 @@ const GAMES = [
   { id: "mines", name: "Mines", sub: "Ищи алмазы", tag: "5×5", icon: "i-diamond" },
   { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-seven" },
   { id: "roulette", name: "Roulette", sub: "0 и 00", tag: "шанс 47.4%", icon: "i-roulette" },
-  { id: "coinflip", name: "CoinFlip", sub: "Орёл или решка", tag: "×1.96", icon: "i-coin" },
   { id: "hilo", name: "Hi-Lo", sub: "Выше или ниже", tag: "по шансам", icon: "i-hilo" },
-  { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер на 17", tag: "блэкджек 3:2", icon: "i-spade", wide: true },
+  { id: "blackjack", name: "Blackjack", sub: "Ближе к 21", tag: "блэкджек 3:2", icon: "i-spade" },
 ];
 
 const SYMBOLS = {
@@ -50,7 +49,6 @@ const S = {
   slots: { bet: 20, busy: false },
   roulette: { chip: 10, bets: [], busy: false, wheelAngle: 0, ballAngle: 0, ballRadius: 116, animSeq: 0 },
   bj: { bet: 20, round: null, busy: false },
-  coin: { bet: 20, choice: "heads", busy: false, last: null },
   hilo: { bet: 20, round: null, busy: false, last: null },
 };
 

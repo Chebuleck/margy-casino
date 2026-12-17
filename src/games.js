@@ -137,12 +137,6 @@ export function rouletteTotalReturn(bets, number) {
   return bets.reduce((sum, bet) => sum + rouletteReturn(bet, number), 0);
 }
 
-export const COINFLIP_MULTIPLIER = 1.96;
-
-export function coinFlipSide(f) {
-  return f < 0.5 ? "heads" : "tails";
-}
-
 export const BJ_DECKS = 2;
 export const BJ_RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 export const BJ_SUITS = ["♠", "♥", "♦", "♣"];

@@ -13,7 +13,6 @@ function applyRebet(game) {
   if (!last) return;
   if (game === "dice") Object.assign(S.dice, { bet: last.bet, target: last.target, direction: last.direction });
   else if (game === "slots") S.slots.bet = last.bet;
-  else if (game === "coinflip") Object.assign(S.coin, { bet: last.bet, choice: last.choice });
   else if (game === "hilo") S.hilo.bet = last.bet;
   else if (game === "blackjack") S.bj.bet = last.bet;
   else if (game === "mines") Object.assign(S.mines, { bet: last.bet, mines: last.mines });
@@ -99,7 +98,6 @@ function renderGame() {
   else if (S.game === "slots") renderSlots();
   else if (S.game === "roulette") renderRoulette();
   else if (S.game === "blackjack") renderBlackjack();
-  else if (S.game === "coinflip") renderCoinFlip();
   else if (S.game === "hilo") renderHilo();
 }
 
@@ -839,64 +837,6 @@ async function bjMove(kind) {
     toast(error.message);
   } finally {
     S.bj.busy = false;
-  }
-}
-
-function renderCoinFlip() {
-  const cfg = S.data.config;
-  const body = $("#game-body");
-  const last = S.coin.last;
-  const face = last ? (last.result.side === "heads" ? "ОРЁЛ" : "РЕШКА") : "67";
-  body.innerHTML = `
-    <div class="coin-stage">
-      <div class="coin" id="coin-face">${face}</div>
-      <div class="coin-label" id="coin-label">${last ? `выпало: ${last.result.side === "heads" ? "орёл" : "решка"}` : "выбери сторону и подбрось"}</div>
-    </div>
-    <div id="coin-banner">${last ? coinBanner(last) : ""}</div>
-    <div class="panel mt14">
-      <div class="field"><span>Ставка</span></div>
-      ${betRow("coin-bet", S.coin.bet, cfg.minBet, cfg.maxBet)}
-      <div class="field mt14"><span>Сторона</span></div>
-      <div class="seg" id="coin-choice">
-        <button data-choice="heads" class="${S.coin.choice === "heads" ? "on" : ""}">Орёл</button>
-        <button data-choice="tails" class="${S.coin.choice === "tails" ? "on" : ""}">Решка</button>
-      </div>
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="coin-flip">Подбросить · ×1.96</md-filled-button>
-      ${rebetBtn("coinflip")}
-    </div>`;
-  wireBetRow(body, "coin-bet", (v) => (S.coin.bet = v));
-  $$("#coin-choice button", body).forEach((b) =>
-    b.addEventListener("click", () => {
-      S.coin.choice = b.dataset.choice;
-      renderCoinFlip();
-    })
-  );
-  $("#coin-flip", body).addEventListener("click", flipCoin);
-}
-
-function coinBanner(round) {
-  if (round.result.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">монетка угадана · ×${Number(round.result.multiplier).toFixed(2)}</div>${shareBtnHtml("CoinFlip", "+" + fmt(round.payout), "монетка угадана · ×" + Number(round.result.multiplier).toFixed(2))}</div>`;
-  }
-  return `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">выпало: ${round.result.side === "heads" ? "орёл" : "решка"}</div></div>`;
-}
-
-async function flipCoin() {
-  if (S.coin.busy) return;
-  saveLast("coinflip", { bet: S.coin.bet, choice: S.coin.choice });
-  S.coin.busy = true;
-  const face = $("#coin-face");
-  if (face) face.classList.add("flipping");
-  try {
-    const data = await api("/api/games/coinflip", { bet: S.coin.bet, choice: S.coin.choice, idem: crypto.randomUUID() });
-    apply(data);
-    S.coin.last = data.round;
-    renderCoinFlip();
-  } catch (error) {
-    toast(error.message);
-    if (face) face.classList.remove("flipping");
-  } finally {
-    S.coin.busy = false;
   }
 }
 

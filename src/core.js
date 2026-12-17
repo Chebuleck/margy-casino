@@ -219,8 +219,6 @@ export function sanitizeRound(row) {
       multHigher: state.multHigher || 0,
       multLower: state.multLower || 0,
     };
-  } else if (row.game === "coinflip") {
-    base.state = { choice: state.choice || "heads" };
   }
   return base;
 }

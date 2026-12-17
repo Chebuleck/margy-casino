@@ -6,7 +6,6 @@ import {
   bjPayout,
   bjShoe,
   bjValue,
-  coinFlipSide,
   hiloMultiplier,
   hiloSecondRank,
   crashPoint,
@@ -170,13 +169,6 @@ test("blackjack shoe has two full decks and shuffles deterministically", async (
   for (const card of shoe) counts.set(card.rank, (counts.get(card.rank) || 0) + 1);
   for (const rank of ["A", "2", "10", "K"]) assert.equal(counts.get(rank), BJ_DECKS * 4);
   assert.deepEqual(bjShoe(floats), shoe);
-});
-
-test("coinflip sides split the stream and payout keeps a 4% edge", () => {
-  assert.equal(coinFlipSide(0), "heads");
-  assert.equal(coinFlipSide(0.4999), "heads");
-  assert.equal(coinFlipSide(0.5), "tails");
-  assert.equal(coinFlipSide(0.9999), "tails");
 });
 
 test("hilo multipliers follow exact remaining-deck odds with 3% edge", () => {
