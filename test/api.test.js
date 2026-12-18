@@ -302,11 +302,53 @@ test("admin panel renders with the dynamic hourly fee when no fixed rate is set"
   close();
 });
 
+test("admin cannot refund an uncertain grant and records manual payouts locally", async () => {
+  const { env, sqlite, alice, close } = await setup({ ADMIN_UIDS: "mock:boss" });
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "admin-wd-dep" });
+  const created = await alice.post("/api/wallet/withdraw", { amount: 100, idem: "admin-wd-1" });
+  assert.equal(created.status, 200);
+  const first = sqlite.prepare("SELECT * FROM withdrawals WHERE idem = 'admin-wd-1'").get();
+  const boss = new Client(undefined, env);
+  await boss.get("/api/mock/login?user=boss");
+  sqlite.exec(`UPDATE withdrawals SET status = 'review', grant_state = 'unknown' WHERE id = '${first.id}'`);
+  const before = await chipsOf(alice);
+  const blocked = await boss.post("/api/admin/action", { action: "withdraw-reject", withdrawalId: first.id });
+  assert.equal(blocked.status, 409);
+  assert.equal(await chipsOf(alice), before);
+
+  sqlite.exec(`UPDATE withdrawals SET status = 'review', grant_state = '', error = NULL WHERE id = '${first.id}'`);
+  const rejected = await boss.post("/api/admin/action", { action: "withdraw-reject", withdrawalId: first.id });
+  assert.equal(rejected.status, 200);
+  assert.equal(await chipsOf(alice), before + first.chips);
+
+  sqlite.exec("UPDATE app SET budget_local = 0 WHERE id = 1");
+  const created2 = await alice.post("/api/wallet/withdraw", { amount: 100, idem: "admin-wd-2" });
+  assert.equal(created2.status, 200);
+  const second = sqlite.prepare("SELECT * FROM withdrawals WHERE idem = 'admin-wd-2'").get();
+  sqlite.exec("UPDATE app SET budget_local = 100000 WHERE id = 1");
+  sqlite.exec(`UPDATE withdrawals SET status = 'review', grant_state = '' WHERE id = '${second.id}'`);
+  const userBefore = sqlite.prepare("SELECT coins FROM users WHERE id = ?").get(second.user_id).coins;
+  const paid = await boss.post("/api/admin/action", { action: "withdraw-pay", withdrawalId: second.id });
+  assert.equal(paid.status, 200, JSON.stringify(paid.data));
+  const userAfter = sqlite.prepare("SELECT coins FROM users WHERE id = ?").get(second.user_id).coins;
+  assert.equal(userAfter, userBefore + second.coins);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM ledger WHERE idem = ?").get(`wd:${second.id}`).n, 1);
+  close();
+});
+
 test("unauthenticated calls are rejected", async () => {
   const { close } = await setup();
   const anon = new Client(undefined, createEnv({ schemaPath }).env);
   const state = await anon.get("/api/state");
   assert.equal(state.status, 401);
+  close();
+});
+
+test("logout revokes the current session", async () => {
+  const { alice, close } = await setup();
+  const loggedOut = await alice.post("/api/logout", {});
+  assert.equal(loggedOut.status, 200);
+  assert.equal((await alice.get("/api/state")).status, 401);
   close();
 });
 

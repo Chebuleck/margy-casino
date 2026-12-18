@@ -6,6 +6,7 @@ import { handlePvpCreate, handlePvpList, handlePvpMine, handlePvpGet, handlePvpJ
 import { handleAdminPanel, handleAdminAction } from "./admin.js";
 import { ensureSchema } from "./db.js";
 import { clearCookie, parseCookies } from "./crypto.js";
+import { sha256Hex } from "./fair.js";
 
 async function route(request, env) {
   await ensureSchema(env);

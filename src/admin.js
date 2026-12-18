@@ -1,5 +1,5 @@
 import { q, config, nowSec, dayKey, json, HttpError, ensureWallet, appRow, requireAdmin, auditAdmin, isAdmin } from "./core.js";
-import { syncBudget, processQueue, reserveState, reservePct } from "./wallet.js";
+import { syncBudget, processQueue, reserveState, reservePct, coinGrant } from "./wallet.js";
 import { sha256Hex, randomHex } from "./fair.js";
 import { randomId } from "./crypto.js";
 import { feeRefreshAt, hourlyWithdrawFeeBps } from "./fees.js";
@@ -286,13 +286,27 @@ export async function handleAdminAction(env, user, body) {
       return json({ ok: true });
     }
     if (action === "withdraw-reject") {
-      const claimed = await q.run(
-        env.DB,
-        "UPDATE withdrawals SET status = 'rejected' WHERE id = ? AND status IN ('queued', 'review')",
-        id
-      );
-      if (!claimed.meta.changes) throw new HttpError("Заявку уже нельзя отклонить", 409);
-      await creditChips(env, row.user_id, row.chips);
+      if (row.grant_state === "unknown" || row.grant_state === "sent") {
+        throw new HttpError(
+          "Грант Margy уже отправлялся или имеет неизвестный исход: сначала сверьте баланс вручную",
+          409
+        );
+      }
+      const rejectedAt = nowSec();
+      const rejection = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE withdrawals SET status = 'rejected' WHERE id = ? AND status IN ('queued', 'review') AND COALESCE(grant_state, '') NOT IN ('unknown', 'sent')"
+        ).bind(id),
+        env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
+          row.chips,
+          rejectedAt,
+          row.user_id
+        ),
+        env.DB.prepare(
+          "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'withdraw_refund', ?, ?, ?, ?, ?)"
+        ).bind(randomId(), row.user_id, row.chips, id, "Возврат отклонённой заявки на вывод", rejectedAt, `wd-refund:${id}`),
+      ]);
+      if (!rejection[0]?.meta?.changes) throw new HttpError("Заявку уже нельзя отклонить", 409);
       await auditAdmin(env, user, action, id, { chips: row.chips });
       return json({ ok: true });
     }
@@ -343,6 +357,14 @@ export async function handleAdminAction(env, user, body) {
       env.DB.prepare(
         "UPDATE withdrawals SET status = 'paid', grant_state = 'confirmed', paid_at = ?, margy_ref = ?, error = NULL WHERE id = ? AND status = 'processing'"
       ).bind(t, ref, id),
+      env.DB.prepare(
+        "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'withdraw', ?, ?, ?, ?, ?)"
+      ).bind(randomId(), row.user_id, row.coins, id, `Вывод фишек, комиссия ${row.fee}`, t, `wd:${id}`),
+      env.DB.prepare("UPDATE users SET coins = coins + ?, coins_at = ? WHERE id = ?").bind(
+        row.coins,
+        t,
+        row.user_id
+      ),
       env.DB.prepare("UPDATE app SET budget_local = budget_local - ? WHERE id = 1").bind(row.coins),
     ]);
     await auditAdmin(env, user, action, id, { coins: row.coins, force: !!body.force });
