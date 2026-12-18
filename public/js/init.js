@@ -54,10 +54,17 @@ $("#mock-login").addEventListener("click", async () => {
 
 $$(".navbtn").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
-$("#nav-fab")?.addEventListener("click", () => depositSheet());
+$("#quick-theme").addEventListener("click", openThemeSheet);
+$("#wallet-history").addEventListener("click", openHistorySheet);
+$("#limit-link").addEventListener("click", () => {
+  setTab("wallet");
+  $("#limit-card").focus({preventScroll:true});
+  $("#limit-card").scrollIntoView({block: "center"});
+});
 
 $("#pvp-back")?.addEventListener("click", closePvp);
 
+$("#pvp-bet").addEventListener("input", renderDuelEstimate);
 $("#pvp-create")?.addEventListener("click", pvpCreate);
 
 $("#pvp-quick")?.addEventListener("click", pvpQuickPlay);
@@ -80,6 +87,7 @@ $$("[data-pvp-quick]").forEach((b) => b.addEventListener("click", () => {
   const inp = $("#pvp-bet");
   if (!inp) return;
   inp.value = b.dataset.pvpQuick === "max" ? Math.min(S.data?.config?.maxBet || 100, Math.max(5, S.data?.chips || 0)) : b.dataset.pvpQuick;
+  renderDuelEstimate();
 }));
 
 document.addEventListener("click", (event) => {
@@ -106,18 +114,21 @@ $("#tab-admin").addEventListener("keydown", (event) => {
 });
 
 $("#tab-admin").addEventListener("click", (event) => {
+  const jump = event.target.closest("[data-jump]");
+  if (jump) {
+    const target = document.getElementById(jump.dataset.jump);
+    if (!target) return;
+    if (!target.matches("input,select")) target.tabIndex = -1;
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"start"});
+    return;
+  }
   const btn = event.target.closest("[data-admin-action]");
   if (btn) adminAction(btn.dataset.adminAction, btn.dataset, btn);
 });
 
-document.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-limit-increase]");
-  if (btn) openLimitIncrease();
-  const seg = event.target.closest("#admin-seg [data-admin-seg]");
-  if (seg) setAdminSeg(seg.dataset.adminSeg);
-});
-
 $("#admin-pause").addEventListener("click", async () => {
+  if (!confirm(S.adminPaused ? "Возобновить приём ставок?" : "Приостановить приём ставок для всех игроков?")) return;
   try {
     await api("/api/admin/action", {
       action: "pause",
@@ -190,6 +201,8 @@ $("#open-theme").addEventListener("click", openThemeSheet);
 $("#welcome-accept").addEventListener("click", () => {
   try { localStorage.setItem("sloty67_welcomed_v1", "1"); } catch {}
   $("#welcome").hidden = true;
+  $("#app").inert = false;
+  $(".navbtn.active")?.focus({ preventScroll: true });
 });
 
 $("#open-agreement").addEventListener("click", () => openSheet("Пользовательское соглашение", AGREEMENT_HTML + PROMO_EASTER_EGG_HTML));
@@ -306,11 +319,19 @@ $("#faucet").addEventListener("click", async () => {
   }
 });
 
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    if (!$("#sheet").hidden) closeSheet();
-    else if (S.game) closeGame();
-  }
+function cloverBack() {
+  if (!$("#sheet").hidden) closeSheet();
+  else if (!$("#welcome").hidden || $("#app").hidden) return false;
+  else if (!$("#pvp-screen").hidden) closePvp();
+  else if (S.game) closeGame();
+  else if (S.tab === "fair") setTab("profile");
+  else if (S.tab !== "games") setTab("games");
+  else return false;
+  return true;
+}
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && cloverBack()) event.preventDefault();
 });
 
 init();

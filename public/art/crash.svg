@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 146">
+<defs><linearGradient id="a" x2=".35" y2="1"><stop offset="0" stop-color="#fff1d2"/><stop offset="0.5" stop-color="#ff825f"/><stop offset="1" stop-color="#b13048"/></linearGradient><linearGradient id="gold" x2=".35" y2="1"><stop offset="0" stop-color="#fff3c2"/><stop offset="0.5" stop-color="#ffc053"/><stop offset="1" stop-color="#c76520"/></linearGradient><linearGradient id="white" x2=".35" y2="1"><stop offset="0" stop-color="#fffcf0"/><stop offset="0.5" stop-color="#e8e4ff"/><stop offset="1" stop-color="#b5b3e1"/></linearGradient></defs>
+<g opacity=".35" fill="none" stroke="#fff1d2" stroke-width=".75"><ellipse cx="101" cy="76" rx="98" ry="34" transform="rotate(-25 101 76)"/><circle cx="100" cy="74" r="63" stroke-dasharray="2 8"/></g>
+<circle cx="25" cy="84" r="2" fill="#ff825f"/><circle cx="173" cy="98" r="3" fill="#ff825f"/><circle cx="149" cy="15" r="2" fill="#fff1d2"/><g transform="translate(103 66) rotate(44)">
+<path d="M-12 33 Q-22 52 0 105 Q22 52 12 33" fill="url(#a)"/>
+<path d="M-7 32 Q-12 48 0 78 Q12 48 7 32" fill="#ffeb93"/>
+<path d="M-18 -1 Q-42 9 -38 50 L-11 30H11L38 50Q42 9 18 -1" fill="url(#a)"/>
+<rect x="-14" y="28" width="28" height="13" rx="5" fill="#5a3349"/>
+<path d="M0 -73 Q-39 -32 -17 32 H17 Q39 -32 0 -73" fill="url(#white)"/>
+<path d="M0 -73 Q-12 -60 -17 -42 H17 Q12 -60 0 -73" fill="url(#a)"/>
+<circle cx="0" cy="-12" r="16" fill="#7e4864"/><circle cx="0" cy="-13" r="14" fill="url(#gold)"/><circle cx="0" cy="-13" r="10" fill="#242446"/><circle cx="-3" cy="-16" r="4" fill="#9be5ff"/>
+<path d="M0 5 Q-11 27 0 53 Q11 27 0 5" fill="url(#a)"/></g><path transform="translate(35 39) scale(0.7)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#fff9dc"/><path transform="translate(165 49) scale(1)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#fff9dc"/><path transform="translate(151 119) scale(0.5)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#fff9dc"/></svg>

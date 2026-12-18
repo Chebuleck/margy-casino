@@ -115,14 +115,6 @@ export async function coinGrant(env, user, amount, note) {
   return M.grantCoins(env, token, amount, note);
 }
 
-// Daily limit escalation: the base limit can be raised twice per day.
-// First raise is free (+1500), the second costs 100 chips (+2500). After
-// that the limit stays put for the rest of the day — even for chips.
-export const LIMIT_STEPS = [
-  { add: 1500, cost: 0 },
-  { add: 2500, cost: 100 },
-];
-
 export async function dailyLimit(env, userId) {
   const day = dayKey();
   const row =
@@ -131,52 +123,7 @@ export async function dailyLimit(env, userId) {
       won: 0,
       lost: 0,
     };
-  const base = config(env).dailyWager;
-  const steps = Math.max(0, Math.min(LIMIT_STEPS.length, Number(row.limit_steps) || 0));
-  const extra = Math.max(0, Number(row.limit_extra) || 0);
-  return {
-    ...row,
-    day,
-    base,
-    steps,
-    limit: base + extra,
-    canIncrease: steps < LIMIT_STEPS.length,
-    next: LIMIT_STEPS[steps] || null,
-  };
-}
-
-export async function handleLimitIncrease(env, user) {
-  if (user.demo_mode) throw new HttpError("В демо-режиме лимит не повышается", 400);
-  const day = await dailyLimit(env, user.id);
-  if (day.wagered < day.limit) throw new HttpError("Дневной лимит ещё не исчерпан", 400, "limit_open");
-  const step = LIMIT_STEPS[day.steps];
-  if (!step) {
-    throw new HttpError("Сегодня лимит больше не повышаем — лучше остановиться. Завтра лимит обновится.", 400, "limit_max");
-  }
-  const res = await q.run(
-    env.DB,
-    "UPDATE limits SET limit_extra = limit_extra + ?, limit_steps = limit_steps + 1 WHERE user_id = ? AND day = ? AND limit_steps = ?",
-    step.add,
-    user.id,
-    day.day,
-    day.steps
-  );
-  if (!res.meta.changes) throw new HttpError("Лимит уже обновлён — обнови экран", 409, "limit_conflict");
-  if (step.cost) {
-    try {
-      await debitChips(env, user.id, step.cost);
-    } catch (error) {
-      await q.run(
-        env.DB,
-        "UPDATE limits SET limit_extra = limit_extra - ?, limit_steps = limit_steps - 1 WHERE user_id = ? AND day = ?",
-        step.add,
-        user.id,
-        day.day
-      );
-      throw error;
-    }
-  }
-  return statePayload(env, user);
+  return { ...row, day, limit: config(env).dailyWager };
 }
 
 export function checkBet(env, user, bet) {
@@ -192,9 +139,10 @@ export function checkBet(env, user, bet) {
 }
 
 export async function checkDaily(env, userId, bet) {
+  const cfg = config(env);
   const day = await dailyLimit(env, userId);
-  if (day.wagered + bet > day.limit) {
-    throw new HttpError(`Дневной лимит — ${day.limit} фишек`, 400, "limit");
+  if (day.wagered + bet > cfg.dailyWager) {
+    throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
   }
 }
 
@@ -374,76 +322,6 @@ export async function processQueue(env) {
   }
 }
 
-const LB_PERIODS = new Set(["day", "week", "month", "all"]);
-
-export function normalizeLbPeriod(value) {
-  const period = String(value || "").trim().toLowerCase();
-  return LB_PERIODS.has(period) ? period : "day";
-}
-
-function lbBoundary(period) {
-  if (period === "all") return null;
-  const day = dayKey();
-  if (period === "month") return `${day.slice(0, 7)}-01`;
-  if (period === "week") {
-    const date = new Date(`${day}T00:00:00Z`);
-    const back = (date.getUTCDay() + 6) % 7;
-    date.setUTCDate(date.getUTCDate() - back);
-    return date.toISOString().slice(0, 10);
-  }
-  return day;
-}
-
-export async function leaderboardPayload(env, fresh, period = "day") {
-  const since = lbBoundary(period);
-  const where = since ? "l.day >= ?" : "1 = 1";
-  const params = since ? [since] : [];
-  const boardRows =
-    (await q.all(
-      env.DB,
-      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, SUM(l.wagered) AS wagered, SUM(l.won) AS won " +
-        "FROM limits l JOIN users u ON u.id = l.user_id " +
-        `WHERE ${where} GROUP BY l.user_id HAVING SUM(l.wagered) > 0 ORDER BY wagered DESC, won DESC LIMIT 10`,
-      ...params
-    )).results || [];
-  const leaderboard = boardRows.map((row) => ({
-    id: row.user_id,
-    nickname: row.nickname,
-    handle: row.handle,
-    avatar: row.avatar,
-    wagered: row.wagered,
-    won: row.won,
-    me: row.user_id === fresh.id,
-    admin: isAdmin(env, row),
-  }));
-  const mine = since
-    ? await q.one(env.DB, "SELECT COALESCE(SUM(wagered), 0) AS wagered FROM limits WHERE user_id = ? AND day >= ?", fresh.id, since)
-    : await q.one(env.DB, "SELECT COALESCE(SUM(wagered), 0) AS wagered FROM limits WHERE user_id = ?", fresh.id);
-  let myRank = null;
-  if (mine.wagered > 0) {
-    const rankRow = since
-      ? await q.one(
-          env.DB,
-          "SELECT COUNT(*) AS n FROM (SELECT user_id FROM limits WHERE day >= ? GROUP BY user_id HAVING SUM(wagered) > ?)",
-          since,
-          mine.wagered
-        )
-      : await q.one(
-          env.DB,
-          "SELECT COUNT(*) AS n FROM (SELECT user_id FROM limits GROUP BY user_id HAVING SUM(wagered) > ?)",
-          mine.wagered
-        );
-    myRank = rankRow.n + 1;
-  }
-  return { period, leaderboard, myRank };
-}
-
-export async function handleLeaderboard(env, user, url) {
-  const period = normalizeLbPeriod(url.searchParams.get("period"));
-  const fresh = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", user.id);
-  return json(await leaderboardPayload(env, fresh, period));
-}
-
 export async function statePayload(env, user, extra = {}) {
   await ensureWallet(env, user.id);
   await settleStaleCrash(env, user.id);
@@ -452,13 +330,17 @@ export async function statePayload(env, user, extra = {}) {
   const feePromise = cfg.withdrawFeeBps ?? hourlyWithdrawFeeBps(env.TOKEN_KEY, feeNow);
   const fresh = await q.one(env.DB, "SELECT * FROM users WHERE id = ?", user.id);
   // Independent reads run concurrently; queuePosition/boardRows still chain after.
-  const [coins, wallet, reserve, appRowNow, day, roundsRes, withdrawalsRes, recentRowsRes] = await Promise.all([
+  const [coins, wallet, reserve, appRowNow, day, roundsRes, activeRes, withdrawalsRes, recentRowsRes] = await Promise.all([
     syncCoins(env, fresh, false),
     q.one(env.DB, "SELECT * FROM wallets WHERE user_id = ?", fresh.id),
     reserveState(env),
     appRow(env),
     dailyLimit(env, fresh.id),
     q.all(env.DB, "SELECT * FROM rounds WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 25", fresh.id),
+    q.all(env.DB, `SELECT * FROM rounds WHERE rowid IN (
+      SELECT MAX(rowid) FROM rounds WHERE user_id = ? AND status = 'running'
+      AND game IN ('crash','mines','blackjack','hilo') AND COALESCE(demo,0) = ?
+      GROUP BY game)`, fresh.id, fresh.demo_mode ? 1 : 0),
     q.all(
       env.DB,
       "SELECT id, chips, fee, coins, status, created_at, paid_at, error FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 15",
@@ -471,16 +353,17 @@ export async function statePayload(env, user, extra = {}) {
       nowSec() - 300
     ),
   ]);
-  const feeBps = await feePromise;
+  const feeBps = Math.max(0, Math.min(1000, await feePromise));
   const rounds = roundsRes.results || [];
   const withdrawals = withdrawalsRes.results || [];
-  const queuePosition = withdrawals.filter((w) => w.status === "queued").length
-    ? (await q.one(
-        env.DB,
-        "SELECT COUNT(*) AS n FROM withdrawals WHERE status IN ('queued', 'processing') AND created_at <= ?",
-        withdrawals.find((w) => w.status === "queued").created_at
-      )).n
-    : 0;
+  // Match processQueue's FIFO tie-breaker, including same-second requests.
+  const queued = withdrawals.find(w => w.status === "queued");
+  const queuePosition = queued ? (await q.one(
+    env.DB,
+    "SELECT COUNT(*) AS n FROM withdrawals WHERE status IN ('queued','processing') " +
+      "AND (created_at, rowid) <= (SELECT created_at, rowid FROM withdrawals WHERE id = ?)",
+    queued.id
+  )).n : 0;
   let badges = [];
   try {
     const stored = JSON.parse(fresh.badges_json || "[]");
@@ -498,6 +381,12 @@ export async function statePayload(env, user, extra = {}) {
   };
   const frame = readCosmetic(fresh.frame_json);
   const font = readCosmetic(fresh.font_json);
+  const boardRows =
+    (await q.all(
+      env.DB,
+      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won FROM limits l JOIN users u ON u.id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
+      day.day
+    )).results || [];
   const recentRows = recentRowsRes.results || [];
   const recentRounds = recentRows.map((row) => ({
     id: row.id,
@@ -513,9 +402,19 @@ export async function statePayload(env, user, extra = {}) {
     avatar: row.avatar,
     admin: isAdmin(env, row),
   }));
-  const board = await leaderboardPayload(env, fresh, "day");
-  const leaderboard = board.leaderboard;
-  const myRank = board.myRank;
+  const leaderboard = boardRows.map((row) => ({
+    id: row.user_id,
+    nickname: row.nickname,
+    handle: row.handle,
+    avatar: row.avatar,
+    wagered: row.wagered,
+    won: row.won,
+    me: row.user_id === fresh.id,
+    admin: isAdmin(env, row),
+  }));
+  const myRank = day.wagered > 0
+    ? (await q.one(env.DB, "SELECT COUNT(*) AS n FROM limits WHERE day = ? AND wagered > ?", day.day, day.wagered)).n + 1
+    : null;
   const effectiveMaxWin = Math.max(0, Math.min(cfg.maxWin, Math.floor((reserve.available * reservePct(appRowNow)) / 100)));
 
   return {
@@ -528,8 +427,9 @@ export async function statePayload(env, user, extra = {}) {
       maxWin: effectiveMaxWin,
       minDeposit: cfg.minDeposit,
       minWithdraw: cfg.minWithdraw,
+      maxWithdraw: cfg.maxWithdraw,
       withdrawFeeBps: feeBps,
-      withdrawFeeRefreshAt: feeRefreshAt(feeNow),
+      withdrawFeeRefreshAt: cfg.withdrawFeeBps == null ? feeRefreshAt(feeNow) : null,
       paused: !!(appRowNow && appRowNow.paused),
       pauseText: (appRowNow && appRowNow.pause_text) || "",
       mock: cfg.mock,
@@ -555,6 +455,7 @@ export async function statePayload(env, user, extra = {}) {
     ...(isAdmin(env, fresh) || config(env).mock ? { budget: reserve } : {}),
     day,
     rounds: rounds.map(sanitizeRound),
+    activeRounds: activeRes.results.map(sanitizeRound),
     withdrawals,
     queuePosition,
     leaderboard,
@@ -637,7 +538,8 @@ export async function handlePromoRedeem(env, user, body) {
 export async function handleDeposit(env, user, body) {
   if (user.demo_mode) throw new HttpError("В демо-режиме кошелёк недоступен — выключи демо", 400);
   const cfg = config(env);
-  const amount = Math.floor(Number(body.amount));
+  const amount = Number(body.amount);
+  if (!Number.isSafeInteger(amount)) throw new HttpError("Укажи целую сумму", 400);
   if (!Number.isFinite(amount) || amount < cfg.minDeposit) {
     throw new HttpError(`Минимальное пополнение — ${cfg.minDeposit} коинов`, 400);
   }
@@ -701,7 +603,8 @@ export async function handleDeposit(env, user, body) {
 export async function handleWithdraw(env, user, body) {
   if (user.demo_mode) throw new HttpError("В демо-режиме кошелёк недоступен — выключи демо", 400);
   const cfg = config(env);
-  const amount = Math.floor(Number(body.amount));
+  const amount = Number(body.amount);
+  if (!Number.isSafeInteger(amount)) throw new HttpError("Укажи целую сумму", 400);
   if (!Number.isFinite(amount) || amount < cfg.minWithdraw) {
     throw new HttpError(`Минимальный вывод — ${cfg.minWithdraw} фишек`, 400);
   }
@@ -716,6 +619,9 @@ export async function handleWithdraw(env, user, body) {
     return statePayload(env, user, { withdrawal: existing });
   }
   const feeBps = Math.max(0, Math.min(1000, cfg.withdrawFeeBps ?? (await hourlyWithdrawFeeBps(env.TOKEN_KEY))));
+  if (body.expectedFeeBps !== undefined && body.expectedFeeBps !== feeBps) {
+    throw new HttpError("Комиссия изменилась. Открой вывод заново и проверь сумму.", 409);
+  }
   const fee = Math.floor((amount * feeBps) / 10000);
   const coins = amount - fee;
   if (coins <= 0) throw new HttpError("Сумма слишком мала с учётом комиссии", 400);

@@ -145,8 +145,6 @@ CREATE TABLE IF NOT EXISTS limits (
   wagered INTEGER DEFAULT 0,
   won INTEGER DEFAULT 0,
   lost INTEGER DEFAULT 0,
-  limit_extra INTEGER DEFAULT 0,
-  limit_steps INTEGER DEFAULT 0,
   PRIMARY KEY (user_id, day)
 );
 
@@ -219,3 +217,6 @@ CREATE TABLE IF NOT EXISTS pvp_queue (
   heartbeat_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_pvp_queue ON pvp_queue(game, bet, created_at);
+
+CREATE INDEX IF NOT EXISTS withdrawals_user_created ON withdrawals(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pvp_joiner ON pvp_matches(joiner_id, status);

@@ -33,9 +33,7 @@ export async function makeSession(env, userId) {
     t,
     t + SESSION_TTL
   );
-  // Keep other live sessions (app + browser + other devices) so logging in
-  // on one client never signs the others out; only prune this user's expired rows.
-  await q.run(env.DB, "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?", userId, t);
+  await q.run(env.DB, "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, hash);
   return token;
 }
 
@@ -187,16 +185,15 @@ export async function handleAuthCallback(env, request) {
   }
   let info;
   let access;
-  let token;
   try {
-    token = await M.exchangeCode(env, code, authBase(env, request) + "/auth/callback");
+    const token = await M.exchangeCode(env, code, authBase(env, request) + "/auth/callback");
     access = token.access_token || token.token || "";
     if (!access) return redirect("/?error=" + encodeURIComponent("Margy ID не выдал токен"));
     info = await M.userinfo(env, access);
   } catch {
     return redirect("/?error=" + encodeURIComponent("Не удалось войти через Margy ID"));
   }
-  const scope = String((token && token.scope) || info.scope || env.MARGY_SCOPES || "");
+  const scope = String(token.scope || info.scope || env.MARGY_SCOPES || "");
   const user = await upsertUser(env, info, access, scope, false);
   const session = await makeSession(env, user.id);
   // Session lives only in the HttpOnly cookie below — never in the URL

@@ -36,7 +36,7 @@ function renderProfile() {
   $("#profile-handle").textContent = user.handle ? `@${user.handle}` : "";
   $("#profile-chips").textContent = fmt(S.data.chips);
   const profileBonus = $("#profile-bonus");
-  if (profileBonus) profileBonus.textContent = `67-фишки: ${fmt(S.data.bonusChips || 0)}`;
+  if (profileBonus) profileBonus.textContent = `Бонусные фишки: ${fmt(S.data.bonusChips || 0)}`;
   $("#profile-coins").textContent = fmt(S.data.coins);
   const avatar = $("#profile-avatar");
   const avatarUrl = /^https?:\/\//.test(user.avatar || "") ? escapeAttr(user.avatar) : "";

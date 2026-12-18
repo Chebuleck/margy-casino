@@ -4,7 +4,25 @@ function rebetBtn(game) {
   return loadLast(game) ? `<md-outlined-button class="btn btn-outline btn-sm" data-rebet="${game}" type="button">Повторить ставку</md-outlined-button>` : "";
 }
 
-function shareBtnHtml(title, amount, sub) {
+function reduceMotion() {
+  return document.documentElement.dataset.motion === "off" ||
+    (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function roundSummary(round) {
+  const net = Number(round.payout || 0) - Number(round.bet);
+  const label = net === 0 ? "Возврат ставки" : (net > 0 ? "+" : "−") + fmt(Math.abs(net));
+  return '<div class="rb-title">' + label + '</div><div class="rb-sub">Ставка ' +
+    fmt(round.bet) + ' · Выплата ' + fmt(round.payout) + '</div>';
+}
+
+function resultTone(round) {
+  return round.payout > round.bet ? "win" : round.payout < round.bet ? "lose" : "neutral";
+}
+
+function shareBtnHtml(title, net, sub) {
+  if (!(net > 0)) return "";
+  const amount = "+" + fmt(net);
   return `<md-filled-tonal-button class="btn btn-tonal btn-sm share-btn" data-share="1" data-title="${escapeAttr(title)}" data-amount="${escapeAttr(amount)}" data-sub="${escapeAttr(sub)}" type="button">Поделиться</md-filled-tonal-button>`;
 }
 
@@ -53,20 +71,36 @@ function scheduleFeeRefresh() {
   }, ms);
 }
 
+const groups = {cards:["blackjack","hilo"], table:["dice","roulette"], arcade:["crash","mines","slots"]};
+
+function filterCatalog(key) {
+  const ids = groups[key];
+  for (const card of $$("#game-grid [data-game]")) {
+    card.hidden = !!ids && !ids.includes(card.dataset.game);
+    card.classList.toggle("wide", card.dataset.game === "crash" && !ids);
+  }
+  for (const control of $$("#catalog-filters button")) {
+    control.setAttribute("aria-pressed", String(control.dataset.filter === key));
+  }
+  $("#game-grid").dataset.filter = key;
+}
+
 function renderGameGrid() {
   const grid = $("#game-grid");
-  if (!grid) return;
+  // The catalog is static. Retain the focused card across balance updates.
+  if (!grid || grid.dataset.ready) return;
   grid.innerHTML = GAMES.map(
     (g) => `
     <button class="game-card ${g.wide ? "wide" : ""}" data-game="${g.id}">
-      <span class="gcard-art" aria-hidden="true"><svg><use href="#${g.icon}"/></svg></span>
-      <span class="gicon"><svg><use href="#${g.icon}"/></svg></span>
+      <img class="game-art" src="/art/${g.id}.svg" alt="" width="200" height="146">
       <span class="gname">${g.name}</span>
       <span class="gsub">${g.sub}</span>
-      <span class="gtag">${g.tag}</span>
+      <span class="game-arrow" aria-hidden="true">↗</span>
     </button>`
   ).join("");
   $$("[data-game]", grid).forEach((b) => b.addEventListener("click", () => openGame(b.dataset.game)));
+  $$("#catalog-filters button").forEach(b => b.addEventListener("click", () => filterCatalog(b.dataset.filter)));
+  grid.dataset.ready = "1";
   if (!grid.classList.contains("entered")) {
     setTimeout(() => grid.classList.add("entered"), 1000);
   }
@@ -75,9 +109,14 @@ function renderGameGrid() {
 function openGame(id) {
   const meta = GAMES.find((g) => g.id === id);
   if (!meta) return;
+  openGame.trigger = document.activeElement;
   S.game = id;
   $("#game-title").textContent = meta.name;
-  showScreen($("#game"));
+  $("#game").dataset.kind = id;
+  $("#game").style.setProperty("--cover", "url(/art/" + id + ".svg)");
+  $("#game").hidden = false;
+  $("#app").inert = true;
+  $("#game-back").focus({preventScroll:true});
   $("#game-body").scrollTop = 0;
   renderGame();
 }
@@ -87,8 +126,10 @@ function closeGame() {
   stopCrash();
   clearInterval(S.dice.timer);
   clearInterval(S.slots.timer);
-  hideScreen($("#game"));
+  $("#game").hidden = true;
   S.game = null;
+  $("#app").inert = false;
+  openGame.trigger?.focus({preventScroll:true});
 }
 
 function renderGame() {
@@ -104,9 +145,9 @@ function renderGame() {
 function betRow(id, value, min, max, step = 10) {
   return `
     <div class="bet-row">
-      <md-icon-button class="stepper" data-step="-1"><svg><use href="#i-minus"/></svg></md-icon-button>
-      <input class="bet-input" id="${id}" type="number" inputmode="numeric" value="${value}" min="${min}" max="${max}">
-      <md-icon-button class="stepper" data-step="1"><svg><use href="#i-plus"/></svg></md-icon-button>
+      <md-icon-button class="stepper" aria-label="Уменьшить ставку" data-step="-1"><svg><use href="#i-minus"/></svg></md-icon-button>
+      <input class="bet-input" aria-label="Ставка в фишках" id="${id}" type="number" inputmode="numeric" value="${value}" min="${min}" max="${max}">
+      <md-icon-button class="stepper" aria-label="Увеличить ставку" data-step="1"><svg><use href="#i-plus"/></svg></md-icon-button>
     </div>
     <div class="quick">
       ${[10, 25, 50, 100].map((v) => `<button class="chipbtn" data-bet="${v}">${v}</button>`).join("")}
@@ -139,6 +180,23 @@ function wireBetRow(scope, inputId, onChange) {
   return clamp;
 }
 
+function dicePreview(direction, target, bet) {
+  // Strict comparison across 00.00–99.99. Pricing uses rounded odds.
+  const wins = direction === "over" ? 9999 - target * 100 : target * 100;
+  const pricedChance = Math.round(wins / 100) / 100;
+  const mult = Math.max(1, Math.floor((0.97 / pricedChance) * 10000) / 10000);
+  return { wins, mult, payout: Math.floor(bet * mult) };
+}
+
+function diceBanner(round) {
+  const {roll, target, direction, multiplier, win} = round.result;
+  const relation = roll === target ? "=" : roll > target ? ">" : "<";
+  const choice = direction === "over" ? "выше" : "ниже";
+  return `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}
+    <div class="rb-sub">${Number(roll).toFixed(2)} ${relation} ${Number(target)} · выбор «${choice}»</div>
+    ${win ? shareBtnHtml("Dice", round.payout - round.bet, "×" + Number(multiplier) + " в dice") : ""}</div>`;
+}
+
 function renderDice() {
   const cfg = S.data.config;
   const d = S.dice;
@@ -147,7 +205,7 @@ function renderDice() {
     <div class="panel dice-panel">
       <div class="dice-stage">
         <div class="dice-glow"></div>
-        <div class="dice-face" id="dice-face"><span class="dice-value">—</span><span class="dice-label">результат 0–100</span></div>
+        <div class="dice-face" id="dice-face"><span class="dice-value">—</span><span class="dice-label">результат 0–99,99</span></div>
         <div class="dice-track" id="dice-track">
           <div class="dice-zone" id="dice-zone"></div>
           <div class="dice-threshold" id="dice-threshold"><i></i></div>
@@ -164,7 +222,7 @@ function renderDice() {
     </div>
     <div class="panel">
       <div class="field">
-        <span>Порог: <b id="dice-target-label">${d.target}</b></span>
+        <label for="dice-target">Порог: <b id="dice-target-label">${d.target}</b></label>
         <input class="slider" id="dice-target" type="range" min="2" max="98" value="${d.target}">
       </div>
       <div class="seg" id="dice-dir">
@@ -174,8 +232,9 @@ function renderDice() {
       <div class="stat-grid">
         <div class="stat"><div class="k">Шанс</div><div class="v" id="dice-chance"></div></div>
         <div class="stat"><div class="k">Множитель</div><div class="v" id="dice-mult"></div></div>
-        <div class="stat"><div class="k">Выплата</div><div class="v" id="dice-payout"></div></div>
+        <div class="stat"><div class="k">До лимита</div><div class="v" id="dice-payout"></div></div>
       </div>
+      <p class="sheet-note">При равенстве ставка проигрывает. Для расчёта выплаты шанс округляется до целого процента. Действует лимит выплаты.</p>
     </div>
     <md-filled-button class="btn btn-primary btn-lg" id="dice-roll">Бросить</md-filled-button>
     ${rebetBtn("dice")}`;
@@ -191,11 +250,11 @@ function renderDice() {
     d.target = Number(slider.value);
     slider.style.setProperty("--fill", `${((d.target - 2) / 96) * 100}%`);
     $("#dice-target-label", body).textContent = d.target;
-    const chance = d.direction === "over" ? Math.round((99.99 - d.target)) / 100 : Math.round(d.target) / 100;
-    const mult = Math.max(1, Math.floor((0.97 / chance) * 10000) / 10000);
-    $("#dice-chance", body).textContent = `${Math.round(chance * 100)}%`;
-    $("#dice-mult", body).textContent = `${mult.toFixed(2)}x`;
-    $("#dice-payout", body).textContent = fmt(Math.floor(d.bet * mult));
+    const { wins, mult, payout } = dicePreview(d.direction, d.target, d.bet);
+    $("#dice-chance", body).textContent = (wins / 100).toLocaleString("ru-RU") + "%";
+    $("#dice-mult", body).textContent = mult.toLocaleString("ru-RU", {maximumFractionDigits:4}) + "×";
+    $("#dice-payout", body).textContent = fmt(payout);
+    $$("#dice-dir button", body).forEach(b => b.setAttribute("aria-pressed", String(b.dataset.dir === d.direction)));
     const zone = $("#dice-zone", body);
     const threshold = $("#dice-threshold", body);
     const hint = $("#dice-hint", body);
@@ -207,6 +266,7 @@ function renderDice() {
     if (hint) hint.textContent = d.direction === "over" ? `Победа при результате выше ${d.target}` : `Победа при результате ниже ${d.target}`;
   };
   slider.addEventListener("input", update);
+  input.addEventListener("input", update);
   $$("#dice-dir button", body).forEach((b) =>
     b.addEventListener("click", () => {
       d.direction = b.dataset.dir;
@@ -219,6 +279,7 @@ function renderDice() {
 
   $("#dice-roll", body).addEventListener("click", async () => {
     if (d.busy) return;
+    clampBet();
     saveLast("dice", { bet: d.bet, target: d.target, direction: d.direction });
     d.busy = true;
     const button = $("#dice-roll", body);
@@ -229,11 +290,11 @@ function renderDice() {
     face.classList.remove("win", "lose");
     face.classList.add("rolling");
     if (marker) marker.hidden = true;
-    S.dice.timer = setInterval(() => (value.textContent = (Math.random() * 100).toFixed(2)), 60);
+    if (!reduceMotion()) S.dice.timer = setInterval(() => (value.textContent = (Math.random() * 100).toFixed(2)), 60);
     try {
       const [data] = await Promise.all([
         api("/api/games/dice", { bet: d.bet, target: d.target, direction: d.direction, idem: crypto.randomUUID() }),
-        sleep(650),
+        sleep(reduceMotion() ? 0 : 650),
       ]);
       clearInterval(S.dice.timer);
       face.classList.remove("rolling");
@@ -246,12 +307,8 @@ function renderDice() {
         marker.style.left = `${Math.max(0.5, Math.min(99.5, Number(round.result.roll)))}%`;
         marker.classList.toggle("miss", !round.result.win);
       }
-      const banner = $("#dice-banner", body);
-      if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)} · ${Number(round.result.multiplier).toFixed(2)}x</div>${shareBtnHtml("Dice", "+" + fmt(round.payout), `×${Number(round.result.multiplier).toFixed(2)} в dice`)}</div>`;
-      } else {
-        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">Мимо</div><div class="rb-sub">${Number(round.result.roll).toFixed(2)} ${d.direction === "over" ? ">" : "<"} ${Number(d.target)}</div></div>`;
-      }
+      if (S.game !== "dice" || !button.isConnected) return;
+      $("#dice-banner", body).innerHTML = diceBanner(round);
     } catch (error) {
       clearInterval(S.dice.timer);
       face.classList.remove("rolling");
@@ -262,6 +319,21 @@ function renderDice() {
       button.disabled = false;
     }
   });
+}
+
+function activeRound(game) {
+  return (S.data.activeRounds ?? S.data.rounds ?? []).find(r =>
+    r.game === game && r.status === "running" && !!r.demo === !!S.data.demoMode);
+}
+
+function restoreHand(game, previous) {
+  const live = activeRound(game);
+  if (live && (game === "hilo" ? live.state?.baseCard : live.state?.player?.length)) return live;
+  if (!previous || previous.demo !== !!S.data.demoMode) return null;
+  if (previous.status === "running" && S.data.activeRounds) {
+    return S.data.rounds?.find(r => r.id === previous.id && r.status === "settled") ?? null;
+  }
+  return previous;
 }
 
 function crashHistoryPills() {
@@ -293,7 +365,7 @@ function renderCrash() {
 
   const action = $("#crash-action", body);
   if (!S.crash.alive) {
-    const live = (S.data.rounds || []).find((r) => r.game === "crash" && r.status === "running");
+    const live = activeRound("crash");
     if (live) {
       S.crash.id = live.id;
       S.crash.startAt = live.state.startAt;
@@ -531,7 +603,7 @@ async function cashoutCrash() {
       $("#crash-mult").textContent = `${Number(round.result.cashout).toFixed(2)}x`;
       $("#crash-status").textContent = "забрал";
     }
-    $("#crash-banner").innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">Забрал на ${Number(round.result.cashout).toFixed(2)}x, краш был на ${Number(round.result.crashPoint).toFixed(2)}x</div></div>`;
+    $("#crash-banner").innerHTML = `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">Забрал на ${Number(round.result.cashout).toFixed(2)}x, краш был на ${Number(round.result.crashPoint).toFixed(2)}x</div></div>`;
     const action = $("#crash-action");
     if (action) {
       action.textContent = "Запустить";
@@ -557,27 +629,27 @@ function renderMines() {
   if (S.game !== "mines") return;
   const cfg = S.data.config;
   const body = $("#game-body");
-  if (!S.mines.round) {
-    const live = (S.data.rounds || []).find((r) => r.game === "mines" && r.status === "running");
-    if (live) S.mines.round = live;
-  }
+  const live = activeRound("mines");
+  if (live) S.mines.round = live;
+  else if (S.mines.round?.demo !== !!S.data.demoMode ||
+    (S.data.activeRounds && S.mines.round?.status === "running")) S.mines.round = null;
   const round = S.mines.round;
   const running = round && round.status === "running";
-  const state = running ? round.state : null;
   body.innerHTML = `
     <div class="panel">
+      ${running ? `<strong>Ставка ${fmt(round.bet)} · Мин на поле ${Number(round.state.mines)}</strong>` : `
       <div class="field"><span>Ставка</span></div>
       ${betRow("mines-bet", S.mines.bet, cfg.minBet, cfg.maxBet)}
       <div class="field mt14"><span>Мины</span></div>
       <div class="seg" id="mines-count">
         ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}" ${S.mines.round && S.mines.round.status === "running" ? "disabled" : ""}>${m}</button>`).join("")}
       </div>
-      ${running ? "" : `<md-filled-button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</md-filled-button>`}
-      ${rebetBtn("mines")}
+      <md-filled-button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</md-filled-button>
+      ${rebetBtn("mines")}`}
     </div>
     <div id="mines-area"></div>`;
 
-  wireBetRow(body, "mines-bet", (v) => (S.mines.bet = v));
+  if (!running) wireBetRow(body, "mines-bet", (v) => (S.mines.bet = v));
   $$("#mines-count button", body).forEach((b) =>
     b.addEventListener("click", () => {
       if (running) return;
@@ -617,8 +689,8 @@ function renderMinesArea() {
     return;
   }
   const running = round.status === "running";
-  const state = round.state || {};
-  const picks = (state.picks || []).concat(running ? [] : []);
+  const state = (running ? round.state : round.result) || {};
+  const picks = state.picks || [];
   const ended = !running;
   const result = round.result || {};
   const deck = result.deck || [];
@@ -646,7 +718,8 @@ function renderMinesArea() {
         content = `<span class="dot-mark"></span>`;
       }
     }
-    cells.push(`<button class="mine-cell ${cls}" data-cell="${i}" ${running ? "" : "disabled"}>${content}</button>`);
+    const label = isPick ? "открыта" : running ? "закрыта" : i === hit ? "подрыв" : deck[i] ? "мина" : "безопасна";
+    cells.push(`<button class="mine-cell ${cls}" data-cell="${i}" aria-label="Клетка ${i+1}, ${label}" ${running && !isPick ? "" : "disabled"}>${content}</button>`);
   }
   area.innerHTML = `
     <div class="stat-grid">
@@ -656,7 +729,7 @@ function renderMinesArea() {
     </div>
     <div class="mines-grid">${cells.join("")}</div>
     ${running
-      ? `<md-filled-button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.floor(round.bet * mult))}</md-filled-button>`
+      ? `<md-filled-button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.min(state.maxPayout ?? Infinity, Math.floor(round.bet * mult)))}</md-filled-button>`
       : `<md-outlined-button class="btn btn-outline btn-lg" id="mines-new">Новая игра</md-outlined-button>`}
     <div id="mines-banner"></div>`;
 
@@ -675,9 +748,9 @@ function renderMinesArea() {
   if (ended) {
     const banner = $("#mines-banner");
     if (result.win) {
-      banner.innerHTML = `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">Забрал на ${Number(result.multiplier).toFixed(2)}x · открыто ${result.picks.length}</div></div>`;
+      banner.innerHTML = `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">Забрал на ${Number(result.multiplier).toFixed(2)}x · открыто ${result.picks.length}</div></div>`;
     } else {
-      banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">Мина</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек сгорела</div></div>`;
+      banner.innerHTML = `<div role="status" class="result-banner lose">${roundSummary(round)}<div class="rb-sub">Мина · открыто ${picks.length}</div></div>`;
     }
   }
 }
@@ -760,15 +833,15 @@ function bjBanner(round) {
     lose: "Проигрыш дилеру",
   };
   const win = (round.payout || 0) > round.bet;
-  const title = win ? `+${fmt(round.payout)}` : titles[r.outcome] || "Пусто";
+  const title = titles[r.outcome] || "Итог";
   const sub = `ты ${r.playerValue} · дилер ${r.dealerValue}${r.blackjack ? " · блэкджек платит 3:2" : ""}`;
-  return `<div class="result-banner ${win ? "win" : round.payout > 0 ? "" : "lose"}"><div class="rb-title">${escapeHtml(title)}</div><div class="rb-sub">${escapeHtml(sub)}</div>${win ? shareBtnHtml("Blackjack", "+" + fmt(round.payout), sub) : ""}</div>`;
+  return `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">${escapeHtml(title)}</div><div class="rb-sub">${escapeHtml(sub)}</div>${win ? shareBtnHtml("Blackjack", round.payout - round.bet, sub) : ""}</div>`;
 }
 
 function renderBlackjack() {
   const cfg = S.data.config;
   const body = $("#game-body");
-  const round = S.bj.round;
+  const round = S.bj.round = restoreHand("blackjack", S.bj.round);
   const running = round && round.status === "running";
   const st = running ? round.state || {} : null;
   const res = round && round.status === "settled" ? round.result || {} : null;
@@ -792,21 +865,29 @@ function renderBlackjack() {
     <div id="bj-banner">${round ? bjBanner(round) : ""}</div>
     <div class="panel mt14">
       <div class="field"><span>Ставка</span></div>
-      ${betRow("bj-bet", S.bj.bet, cfg.minBet, cfg.maxBet)}
-      <div class="row mt14" style="gap:8px">
-        <md-filled-button class="btn btn-primary btn-lg" id="bj-start" ${running ? "disabled" : ""}>Раздать</md-filled-button>
-        <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-hit" ${running ? "" : "disabled"}>Ещё</md-filled-tonal-button>
-        <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-double" ${running && playerCards.length === 2 ? "" : "disabled"}>Двойная</md-filled-tonal-button>
-        <md-outlined-button class="btn btn-outline btn-lg" id="bj-stand" ${running ? "" : "disabled"}>Хватит</md-outlined-button>
-        ${rebetBtn("blackjack")}
-      </div>
-      <p class="sheet-note">Блэкджек платит 3:2, дилер стоит на всех 17. Макс. выплата за раунд сейчас — ${fmt(cfg.maxWin)} M.</p>
+      ${running ? `
+        <strong>${fmt(round.bet)} фишек</strong>
+        <div class="bj-actions mt14">
+          <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-hit">Ещё</md-filled-tonal-button>
+          <md-outlined-button class="btn btn-outline btn-lg" id="bj-stand">Хватит</md-outlined-button>
+          ${playerCards.length === 2 ? `<md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-double"
+            ${S.data.chips < round.bet ? "disabled" : ""}>Удвоить до ${fmt(round.bet * 2)}</md-filled-tonal-button>` : ""}
+        </div>
+        ${playerCards.length === 2 && S.data.chips < round.bet ? '<p class="sheet-note">Для удвоения не хватает фишек.</p>' : ""}
+      ` : `
+        ${betRow("bj-bet", S.bj.bet, cfg.minBet, cfg.maxBet)}
+        <md-filled-button class="btn btn-primary btn-lg mt14" id="bj-start">Раздать</md-filled-button>
+        ${rebetBtn("blackjack")}`}
+      <p class="sheet-note">Блэкджек платит 3:2, дилер останавливается на 17. Лимит выплаты — ${fmt(st?.maxPayout ?? cfg.maxWin)} фишек.</p>
     </div>`;
-  wireBetRow(body, "bj-bet", (v) => (S.bj.bet = v));
-  $("#bj-start", body).addEventListener("click", bjStart);
-  $("#bj-hit", body).addEventListener("click", () => bjMove("hit"));
-  $("#bj-double", body).addEventListener("click", () => bjMove("double"));
-  $("#bj-stand", body).addEventListener("click", () => bjMove("stand"));
+  if (!running) {
+    wireBetRow(body, "bj-bet", (v) => (S.bj.bet = v));
+    $("#bj-start", body).addEventListener("click", bjStart);
+  } else {
+    for (const move of ["hit", "double", "stand"]) {
+      $("#bj-" + move, body)?.addEventListener("click", () => bjMove(move));
+    }
+  }
 }
 
 async function bjStart() {
@@ -817,7 +898,7 @@ async function bjStart() {
     const data = await api("/api/games/blackjack/start", { bet: S.bj.bet, idem: crypto.randomUUID() });
     apply(data);
     S.bj.round = data.round;
-    renderBlackjack();
+    if (S.game === "blackjack") renderBlackjack();
   } catch (error) {
     toast(error.message);
   } finally {
@@ -832,7 +913,7 @@ async function bjMove(kind) {
     const data = await api(`/api/games/blackjack/${kind}`, { id: S.bj.round.id });
     apply(data);
     S.bj.round = data.round;
-    renderBlackjack();
+    if (S.game === "blackjack") renderBlackjack();
   } catch (error) {
     toast(error.message);
   } finally {
@@ -840,10 +921,23 @@ async function bjMove(kind) {
   }
 }
 
+
+function hiloOption(round, dir) {
+  const higher = dir === "higher";
+  const label = higher ? "Выше" : "Ниже";
+  const state = round.state;
+  const count = higher ? state.higherCount : state.lowerCount;
+  const mult = Number(higher ? state.multHigher : state.multLower);
+  if (!mult) return `<button data-dir="${dir}" disabled>${label}<small>Нет карт</small></button>`;
+  const odds = count == null ? "" : `<small>${count} из 51 · ${(100 * count / 51).toFixed(2).replace(".", ",")}%</small>`;
+  const payout = Math.min(Math.floor(round.bet * mult), state.maxPayout ?? Infinity);
+  return `<button data-dir="${dir}">${label} ×${mult.toFixed(2)}${odds}<small>Выплата ${fmt(payout)}</small></button>`;
+}
+
 function renderHilo() {
   const cfg = S.data.config;
   const body = $("#game-body");
-  const round = S.hilo.round;
+  const round = S.hilo.round = restoreHand("hilo", S.hilo.round);
   const running = round && round.status === "running";
   const baseCard = running ? round.state?.baseCard : round?.status === "settled" ? round.result?.baseCard : null;
   const secondCard = round && round.status === "settled" ? round.result?.secondCard : null;
@@ -862,16 +956,16 @@ function renderHilo() {
     <div id="hilo-banner">${round && round.status === "settled" ? hiloBanner(round) : ""}</div>
     <div class="panel mt14">
       <div class="field"><span>Ставка</span></div>
-      ${betRow("hilo-bet", S.hilo.bet, cfg.minBet, cfg.maxBet)}
+      ${running ? `<strong>${fmt(round.bet)} фишек</strong>` : betRow("hilo-bet", S.hilo.bet, cfg.minBet, cfg.maxBet)}
       ${running ? `
       <div class="field mt14"><span>Следующая карта</span></div>
       <div class="seg" id="hilo-guess">
-        <button data-dir="lower">Ниже · ×${Number(round.state.multLower || 0).toFixed(2)}</button>
-        <button data-dir="higher">Выше · ×${Number(round.state.multHigher || 0).toFixed(2)}</button>
+        ${hiloOption(round, "lower")}
+        ${hiloOption(round, "higher")}
       </div>` : `<md-filled-button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</md-filled-button> ${rebetBtn("hilo")}`}
-      <p class="sheet-note">Равная карта — проигрыш. Выплата считается по точным шансам ×0.97.</p>
+      <p class="sheet-note">Туз — младшая карта, король — старшая. Три карты того же достоинства из 51 означают проигрыш.</p>
     </div>`;
-  wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
+  if (!running) wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
   const startBtn = $("#hilo-start", body);
   if (startBtn) startBtn.addEventListener("click", hiloStart);
   $$("#hilo-guess button", body).forEach((b) => b.addEventListener("click", () => hiloGuess(b.dataset.dir)));
@@ -880,9 +974,9 @@ function renderHilo() {
 function hiloBanner(round) {
   const r = round.result || {};
   if (r.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ×${Number(r.multiplier).toFixed(2)}</div>${shareBtnHtml("Hi-Lo", "+" + fmt(round.payout), `${r.baseCard.rank} → ${r.secondCard.rank} · ×${Number(r.multiplier).toFixed(2)}`)}</div>`;
+    return `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ×${Number(r.multiplier).toFixed(2)}</div>${shareBtnHtml("Hi-Lo", round.payout - round.bet, `${r.baseCard.rank} → ${r.secondCard.rank} · ×${Number(r.multiplier).toFixed(2)}`)}</div>`;
   }
-  return `<div class="result-banner lose"><div class="rb-title">${r.tie ? "Равная карта — мимо" : "Мимо"}</div><div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)}</div></div>`;
+  return `<div role="status" class="result-banner lose">${roundSummary(round)}<div class="rb-sub">${escapeHtml(r.baseCard.rank)} → ${escapeHtml(r.secondCard.rank)} · ${r.tie ? "Равные карты" : "Мимо"}</div></div>`;
 }
 
 async function hiloStart() {
@@ -893,7 +987,7 @@ async function hiloStart() {
     const data = await api("/api/games/hilo/start", { bet: S.hilo.bet, idem: crypto.randomUUID() });
     apply(data);
     S.hilo.round = data.round;
-    renderHilo();
+    if (S.game === "hilo") renderHilo();
   } catch (error) {
     toast(error.message);
   } finally {
@@ -908,7 +1002,7 @@ async function hiloGuess(dir) {
     const data = await api("/api/games/hilo/guess", { id: S.hilo.round.id, dir });
     apply(data);
     S.hilo.round = data.round;
-    renderHilo();
+    if (S.game === "hilo") renderHilo();
   } catch (error) {
     toast(error.message);
   } finally {
@@ -918,7 +1012,7 @@ async function hiloGuess(dir) {
 
 function slotsBanner(round) {
   if (round.result.win) {
-    return `<div class="result-banner win"><div class="rb-title">+${fmt(round.payout)}</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")} · ${round.result.pay}x</div>${shareBtnHtml("Slots", "+" + fmt(round.payout), `${round.result.pay}x на слотах`)}</div>`;
+    return `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")} · ${round.result.pay}x</div>${shareBtnHtml("Slots", round.payout - round.bet, `${round.result.pay}x на слотах`)}</div>`;
   }
   return `<div class="result-banner lose"><div class="rb-title">Пусто</div><div class="rb-sub">${round.result.symbols.map((s) => SYMBOLS[s] || SYMBOLS.star).join(" · ")}</div></div>`;
 }
@@ -940,24 +1034,27 @@ async function spinSlots() {
   const button = $("#slots-spin");
   button.disabled = true;
   const reels = [$("#reel0"), $("#reel1"), $("#reel2")];
-  reels.forEach((r) => r.classList.add("spinning"));
+  const instant = reduceMotion();
+  if (!instant) reels.forEach((r) => r.classList.add("spinning"));
   const keys = Object.keys(SYMBOLS);
-  S.slots.timer = setInterval(() => {
+  if (!instant) S.slots.timer = setInterval(() => {
     reels.forEach((r) => (r.innerHTML = SYMBOLS[keys[Math.floor(Math.random() * keys.length)]]));
   }, 90);
   try {
     const data = await api("/api/games/slots", { bet: S.slots.bet, idem: crypto.randomUUID() });
     const round = data.round;
     const symbols = round.result.symbols;
-    await sleep(500);
+    if (!instant) await sleep(500);
+    clearInterval(S.slots.timer);
     for (let i = 0; i < 3; i++) {
       reels[i].classList.remove("spinning");
       reels[i].innerHTML = SYMBOLS[Object.hasOwn(SYMBOLS, symbols[i]) ? symbols[i] : "star"];
-      await sleep(240);
+      if (!instant && i < 2) await sleep(240);
     }
     clearInterval(S.slots.timer);
     S.slots.last = round;
     apply(data);
+    if (S.game !== "slots" || !button.isConnected) return;
     $("#slots-banner").innerHTML = slotsBanner(round);
     highlightReels(symbols);
   } catch (error) {
@@ -1121,7 +1218,7 @@ function animateRoulette(number) {
   const endWheel = base + turns * 360 + align;
   const startBall = S.roulette.ballAngle || 0;
   const endBall = startBall - (6 + Math.floor(Math.random() * 2)) * 360;
-  const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced = reduceMotion();
   const duration = reduced ? 900 : 5200;
   const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (cb) => setTimeout(() => cb(performance.now()), 16);
   const start = performance.now();
@@ -1129,7 +1226,7 @@ function animateRoulette(number) {
   return new Promise((resolve) => {
     const frame = (now) => {
       if (seq !== S.roulette.animSeq) return resolve();
-      const t = Math.min(1, (now - start) / duration);
+      const t = reduced ? 1 : Math.min(1, (now - start) / duration);
       const ew = 1 - Math.pow(1 - t, 5);
       const eb = 1 - Math.pow(1 - t, 4);
       rotor.style.transform = `rotate(${(base + (endWheel - base) * ew).toFixed(2)}deg)`;
@@ -1327,11 +1424,11 @@ async function spinRoulette() {
     const numberLabel = rouletteLabel(number);
     if (caption) caption.textContent = `Выпало ${numberLabel} · ${color}`;
     if (banner) {
-      if (round.result.win) {
-        banner.innerHTML = `<div class="result-banner win"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Выплата ${fmt(round.payout)} фишек</div>${shareBtnHtml("Roulette", "+" + fmt(round.payout), `выпало ${numberLabel} · ${color}`)}</div>`;
-      } else {
-        banner.innerHTML = `<div class="result-banner lose"><div class="rb-title">${numberLabel} · ${color}</div><div class="rb-sub">Ставка ${fmt(round.bet)} фишек</div></div>`;
-      }
+      const net = round.payout - round.bet;
+      const label = numberLabel + " · " + color;
+      banner.innerHTML = '<div role="status" class="result-banner ' + resultTone(round) + '">' +
+        roundSummary(round) + '<div class="rb-sub">' + label + '</div>' +
+        (net > 0 ? shareBtnHtml("Roulette", net, label) : "") + '</div>';
     }
   } catch (error) {
     if (felt) felt.classList.remove("locked");

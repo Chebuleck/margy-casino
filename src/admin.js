@@ -194,9 +194,18 @@ export async function handleAdminAction(env, user, body) {
   await requireAdmin(env, user);
   const action = String(body.action || "");
   if (action === "reserve-pct") {
-    const pct = Math.max(1, Math.min(100, Math.floor(Number(body.pct) || 50)));
-    await q.run(env.DB, "UPDATE app SET reserve_pct = ? WHERE id = 1", pct);
-    await auditAdmin(env, user, action, "app", { pct });
+    const pct = body.pct;
+    if (!Number.isInteger(pct) || pct < 1 || pct > 100) {
+      throw new HttpError("Доля должна быть целым числом от 1 до 100", 400);
+    }
+    const before = reservePct(await appRow(env));
+    if (body.expectedPct !== undefined && body.expectedPct !== before) {
+      throw new HttpError("Доля уже изменилась. Открой настройку заново.", 409);
+    }
+    const saved = await q.run(env.DB,
+      "UPDATE app SET reserve_pct = ? WHERE id = 1 AND COALESCE(reserve_pct, 50) = ?", pct, before);
+    if (!saved.meta.changes) throw new HttpError("Обнови данные резерва", 409);
+    await auditAdmin(env, user, action, "app", { before, pct });
     return json({ ok: true });
   }
   if (action === "pause") {

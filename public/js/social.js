@@ -62,37 +62,13 @@ function renderFeed() {
   $$(".feed-row img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
 
-const LB_PERIODS = { day: "День", week: "Неделя", month: "Месяц", all: "Всё время" };
-const LB_WHEN = { day: "сегодня", week: "на этой неделе", month: "в этом месяце", all: "за всё время" };
-const LB_KEY = "sloty67_lb_period_v1";
-S.lbPeriod = (() => {
-  try {
-    const saved = localStorage.getItem(LB_KEY);
-    return LB_PERIODS[saved] ? saved : "day";
-  } catch {
-    return "day";
-  }
-})();
-S.lb = null;
-let lbSeq = 0;
-
 function renderLeaderboard() {
   const box = $("#leaderboard-card");
   if (!box || !S.data) return;
-  const period = S.lbPeriod || "day";
-  const label = $("#lb-period-label");
-  if (label) label.textContent = LB_PERIODS[period];
-  $$("#lb-menu [data-lb-period]").forEach((btn) => btn.setAttribute("aria-selected", String(btn.dataset.lbPeriod === period)));
-  const cached = S.lb && S.lb.period === period ? S.lb : null;
-  const rows = cached
-    ? Array.isArray(cached.leaderboard) ? cached.leaderboard : []
-    : period === "day" && Array.isArray(S.data.leaderboard) ? S.data.leaderboard : [];
-  const myRank = cached ? cached.myRank : period === "day" ? S.data.myRank : null;
-  const mine = myRank ? `<div class="lb-mine">Твоё место ${LB_WHEN[period]}: ${myRank}</div>` : "";
+  const rows = Array.isArray(S.data.leaderboard) ? S.data.leaderboard : [];
+  const mine = S.data.myRank ? `<div class="lb-mine">Твоё место сегодня: ${S.data.myRank}</div>` : "";
   if (!rows.length) {
-    const empty =
-      period === "day" ? "Пока пусто — сделай первую ставку." : cached ? "Пока пусто за этот период." : "Считаем рейтинг…";
-    box.innerHTML = `<div class="lb-empty">${empty}</div>${mine}`;
+    box.innerHTML = `<div class="lb-empty">Пока пусто — сделай первую ставку сегодня.</div>${mine}`;
     return;
   }
   box.innerHTML =
@@ -107,66 +83,6 @@ function renderLeaderboard() {
       .join("") + mine;
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));
 }
-
-async function refreshLeaderboard() {
-  const period = S.lbPeriod;
-  if (!period || period === "day") {
-    S.lb = null;
-    renderLeaderboard();
-    return;
-  }
-  const seq = ++lbSeq;
-  try {
-    const data = await api(`/api/leaderboard?period=${encodeURIComponent(period)}`);
-    if (seq !== lbSeq || S.lbPeriod !== period) return;
-    S.lb = { period: data.period, leaderboard: data.leaderboard || [], myRank: data.myRank ?? null };
-  } catch (error) {
-    if (seq !== lbSeq || S.lbPeriod !== period) return;
-    toast(error.message);
-    S.lb = { period, leaderboard: [], myRank: null };
-  }
-  renderLeaderboard();
-}
-
-function setLbPeriod(period) {
-  if (!LB_PERIODS[period]) period = "day";
-  if (S.lbPeriod === period) return;
-  S.lbPeriod = period;
-  try { localStorage.setItem(LB_KEY, period); } catch {}
-  S.lb = null;
-  renderLeaderboard();
-  refreshLeaderboard();
-}
-
-function wireLbPicker() {
-  const btn = $("#lb-period-btn");
-  const menu = $("#lb-menu");
-  if (!btn || !menu || btn.dataset.wired) return;
-  btn.dataset.wired = "1";
-  const close = () => {
-    menu.hidden = true;
-    btn.setAttribute("aria-expanded", "false");
-  };
-  btn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const open = menu.hidden;
-    menu.hidden = !open;
-    btn.setAttribute("aria-expanded", String(open));
-  });
-  menu.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const option = event.target.closest("[data-lb-period]");
-    if (!option) return;
-    close();
-    setLbPeriod(option.dataset.lbPeriod);
-  });
-  document.addEventListener("click", close);
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") close();
-  });
-}
-
-wireLbPicker();
 
 // ---------- PvP arena (1v1 duels) ----------
 const PVP_GAME_NAMES = { durak: "Дурак", coinflip: "Монетка", dice: "Кубик", war: "Война" };
@@ -186,14 +102,52 @@ function pvpFeeNowText() {
 
 async function refreshStateOnly() { try { apply(await api("/api/state")); } catch {} }
 
+function duelEstimate(bet, bps) {
+  const bank = bet * 2;
+  const fee = pvpRake(bet, bps);
+  return { bank, fee, prize: bank - fee };
+}
+
+function renderDuelEstimate() {
+  const cfg = S.data?.config;
+  if (!cfg) return;
+  const field = $("#pvp-bet");
+  const amount = Number(field.value);
+  const valid = Number.isSafeInteger(amount) && amount >= cfg.minBet && amount <= cfg.maxBet;
+  const note = $("#pvp-estimate");
+  $("#pvp-fee-now").textContent = pvpFeeNowText();
+  field.min = cfg.minBet;
+  field.max = cfg.maxBet;
+  field.setAttribute("aria-invalid", String(!valid));
+  const blocked = !valid || S.data.demoMode || pvpUi.submitting || !!pvpUi.quickTimer;
+  $("#pvp-create").disabled = !!blocked;
+  $("#pvp-quick").disabled = !!blocked;
+  if (S.data.demoMode || !valid) {
+    note.textContent = S.data.demoMode ? "В демо-режиме дуэли недоступны" :
+      "Целая ставка от " + cfg.minBet + " до " + cfg.maxBet + " фишек";
+    return;
+  }
+  const estimate = duelEstimate(amount, cfg.withdrawFeeBps);
+  note.innerHTML = [["Банк", estimate.bank], ["Комиссия",estimate.fee], ["Победителю",estimate.prize]]
+    .map(([k,v])=>'<span>'+k+'<b>'+fmt(v)+'</b></span>').join("") +
+    '<small>Расчёт в фишках по текущей комиссии</small>';
+}
+
+let arenaRequest = 0;
 async function loadPvp() {
-  const feeEl = $("#pvp-fee-now");
-  if (feeEl) feeEl.textContent = pvpFeeNowText();
-  let open = [], mine = [];
-  try { open = (await api("/api/pvp/open")).matches || []; } catch {}
-  try { mine = (await api("/api/pvp/mine")).matches || []; } catch {}
-  renderPvpOpen(open);
-  renderPvpMine(mine);
+  const request = ++arenaRequest;
+  renderDuelEstimate();
+  const results = await Promise.allSettled([api("/api/pvp/open"), api("/api/pvp/mine")]);
+  if (request !== arenaRequest) return;
+  results.forEach((result, i) => {
+    if (result.status === "fulfilled") {
+      (i ? renderPvpMine : renderPvpOpen)(result.value.matches || []);
+    } else {
+      const box = $(i ? "#pvp-mine-list" : "#pvp-open-list");
+      box.innerHTML = '<button class="text-action">Не удалось загрузить матчи. Повторить</button>';
+      box.querySelector("button").addEventListener("click",loadPvp);
+    }
+  });
 }
 
 function pvpNick(p) { return p ? escapeHtml(p.nickname || p.handle || "Игрок") : "…"; }
@@ -240,8 +194,9 @@ function renderPvpMine(matches) {
 
 async function pvpCreate() {
   const bet = Math.floor(Number($("#pvp-bet")?.value) || 0);
-  const btn = $("#pvp-create");
-  if (btn) btn.disabled = true;
+  if (pvpUi.submitting || $("#pvp-create").disabled) return;
+  pvpUi.submitting = true;
+  renderDuelEstimate();
   try {
     const view = await api("/api/pvp/create", { game: pvpUi.game, bet, choice: pvpUi.choice });
     await refreshStateOnly();
@@ -249,18 +204,23 @@ async function pvpCreate() {
   } catch (e) {
     toast(e.message);
   } finally {
-    if (btn) btn.disabled = false;
+    pvpUi.submitting = false;
+    renderDuelEstimate();
   }
 }
 
 function stopQueuePoll() {
   clearInterval(pvpUi.quickTimer);
   pvpUi.quickTimer = null;
+  renderDuelEstimate();
   const box = $("#pvp-queue-box");
   if (box) box.hidden = true;
 }
 
 async function pvpQuickPlay() {
+  if (pvpUi.submitting || $("#pvp-quick").disabled) return;
+  pvpUi.submitting = true;
+  renderDuelEstimate();
   const bet = Math.floor(Number($("#pvp-bet")?.value) || 0);
   try {
     const res = await api("/api/pvp/queue", { game: pvpUi.game, bet, choice: pvpUi.choice });
@@ -280,7 +240,10 @@ async function pvpQuickPlay() {
         if (st) st.textContent = `Ищем соперника… уже ${Math.floor((Date.now() - started) / 1000)}с`;
       } catch {}
     }, 2000);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally {
+    pvpUi.submitting = false;
+    renderDuelEstimate();
+  }
 }
 
 async function pvpQueueLeave() {
@@ -309,9 +272,11 @@ async function pvpCancel(id) {
 }
 
 function openPvp(id) {
-  hideScreenNow($("#game"));
+  pvpUi.revision = (pvpUi.revision || 0) + 1;
+  const gameEl = $("#game");
+  if (gameEl) gameEl.hidden = true;
   const screen = $("#pvp-screen");
-  if (screen) showScreen(screen);
+  if (screen) screen.hidden = false;
   pvpUi.matchId = id;
   pvpUi.lastJson = "";
   fetchPvpMatch();
@@ -320,19 +285,23 @@ function openPvp(id) {
 }
 
 function closePvp() {
+  pvpUi.revision = (pvpUi.revision || 0) + 1;
   stopQueuePoll();
   clearInterval(pvpUi.timer);
   pvpUi.timer = null;
   pvpUi.matchId = null;
   const screen = $("#pvp-screen");
-  if (screen) hideScreen(screen);
+  if (screen) screen.hidden = true;
   loadPvp();
 }
 
 async function fetchPvpMatch() {
-  if (!pvpUi.matchId) return;
+  if (!pvpUi.matchId || pvpUi.polling || pvpUi.moving || document.hidden) return;
+  const revision = pvpUi.revision;
+  pvpUi.polling = true;
   try {
     const view = await api(`/api/pvp/${encodeURIComponent(pvpUi.matchId)}`);
+    if (revision !== pvpUi.revision) return;
     const json = JSON.stringify(view);
     if (json !== pvpUi.lastJson) {
       pvpUi.lastJson = json;
@@ -344,19 +313,24 @@ async function fetchPvpMatch() {
       refreshStateOnly();
     }
   } catch (e) {
+    if (revision !== pvpUi.revision) return;
     // transient poll errors are silent; a 404/403 surfaces once via toast guard
     if (/не найден|недоступен|Матч/i.test(e.message || "")) { toast(e.message); closePvp(); }
-  }
+  } finally { pvpUi.polling = false; }
 }
 
 async function pvpMove(action, card) {
-  if (!pvpUi.matchId) return;
+  if (!pvpUi.matchId || pvpUi.moving) return;
+  pvpUi.moving = true;
+  const revision = ++pvpUi.revision;
   try {
     const view = await api(`/api/pvp/${encodeURIComponent(pvpUi.matchId)}/move`, { action, card });
+    if (revision !== pvpUi.revision) return;
     pvpUi.lastJson = JSON.stringify(view);
     renderPvp(view);
     if (view.status === "finished") refreshStateOnly();
-  } catch (e) { toast(e.message); fetchPvpMatch(); }
+  } catch (e) { if (revision === pvpUi.revision) toast(e.message); }
+  finally { pvpUi.moving = false; }
 }
 
 const SUIT_SYM = { s: "♠", h: "♥", d: "♦", c: "♣" };

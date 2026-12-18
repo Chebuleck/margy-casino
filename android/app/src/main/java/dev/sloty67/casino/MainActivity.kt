@@ -52,13 +52,6 @@ class MainActivity : Activity() {
                 return true
             }
 
-            override fun onPageFinished(view: WebView, url: String?) {
-                // Persist cookies right away: Chromium batches cookie writes and
-                // a swipe from recents can kill the process before the fresh
-                // mc_session lands on disk, leaving a stale login cookie behind.
-                flushCookies()
-            }
-
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url != null && isAllowed(url)) showingOffline = false
             }
@@ -91,20 +84,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        flushCookies()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        flushCookies()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::webView.isInitialized) {
-            val url = webView.url ?: return
-            if (url.contains("/auth/start") || url.endsWith("casino.sloty67.workers.dev/")) webView.reload()
-        }
+        CookieManager.getInstance().flush()
     }
 
     private fun intentUrl(intent: Intent?): String? {
@@ -120,21 +100,19 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in API level 33")
     override fun onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack()
+        val page = webView.url?.let { Uri.parse(it) }
+        if (page?.scheme == "https" && page.host == "casino.sloty67.workers.dev") {
+            webView.evaluateJavascript("typeof window.cloverBack === 'function' && window.cloverBack()") { handled ->
+                if (handled != "true" && !isFinishing && !isDestroyed) finish()
+            }
         } else {
             super.onBackPressed()
         }
     }
 
     override fun onDestroy() {
-        flushCookies()
         webView.destroy()
         super.onDestroy()
-    }
-
-    private fun flushCookies() {
-        runCatching { CookieManager.getInstance().flush() }
     }
 
     private fun isAllowed(url: String): Boolean {

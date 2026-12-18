@@ -12,12 +12,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const GAMES = [
   { id: "crash", name: "Crash", sub: "Успей забрать до краша", tag: "до 1000x", icon: "i-crash", wide: true },
-  { id: "dice", name: "Dice", sub: "Порог и шанс", tag: "шанс до 98%", icon: "i-dice" },
-  { id: "mines", name: "Mines", sub: "Ищи алмазы", tag: "5×5", icon: "i-diamond" },
-  { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-seven" },
-  { id: "roulette", name: "Roulette", sub: "0 и 00", tag: "шанс 47.4%", icon: "i-roulette" },
-  { id: "hilo", name: "Hi-Lo", sub: "Выше или ниже", tag: "по шансам", icon: "i-hilo" },
-  { id: "blackjack", name: "Blackjack", sub: "Ближе к 21", tag: "блэкджек 3:2", icon: "i-spade" },
+  { id: "dice", name: "Dice", sub: "Порог и множитель", tag: "шанс до 98%", icon: "i-dice" },
+  { id: "mines", name: "Mines", sub: "Открывай клетки", tag: "5×5", icon: "i-bomb" },
+  { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-slots" },
+  { id: "roulette", name: "Roulette", sub: "Американская, 0 и 00", tag: "цвет 47,4%", icon: "i-roulette" },
+  { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер стоит на 17", tag: "блэкджек 3:2", icon: "i-cards" },
+  { id: "hilo", name: "Hi-Lo", sub: "Следующая карта выше или ниже", tag: "по шансам", icon: "i-hilo" },
 ];
 
 const SYMBOLS = {
@@ -115,12 +115,14 @@ function applyTheme() {
   const h = document.documentElement;
   if (themePrefs.palette && themePrefs.palette !== "teal") h.dataset.theme = themePrefs.palette;
   else delete h.dataset.theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themePrefs.palette === "light" ? "#f3f7f6" : "#0b1115");
   h.dataset.motion = themePrefs.motion ? "on" : "off";
   if (document.body) document.body.classList.toggle("compact", !!themePrefs.compact);
 }
 
 const PALETTES = [
-  { id: "teal", name: "Бирюза (LFColors)", dots: ["#9ad6c9", "#1e5c50", "#d7eae7"] },
+  { id: "teal", name: "Мята", dots: ["#72e9b5", "#163d35", "#0b1115"] },
+  { id: "light", name: "Светлая", dots: ["#067a59", "#c5eedf", "#f4f8f6"] },
   { id: "forest", name: "Неоновый лес", dots: ["#9fe8b1", "#1e5b33", "#bdf5cb"] },
   { id: "violet", name: "Фиолет", dots: ["#d0bcff", "#4f378b", "#eaddff"] },
   { id: "sunset", name: "Закат", dots: ["#ffb59a", "#8c2e12", "#ffdbcd"] },
@@ -330,14 +332,16 @@ function isAndroidWebView() {
 function maybeShowWelcome() {
   try {
     if (localStorage.getItem("sloty67_welcomed_v1")) return;
-  } catch { return; }
+  } catch { /* Still show the agreement without persistent storage. */ }
   const box = $("#welcome");
   if (!box) return;
   const agr = $("#welcome-agreement");
   if (agr && !agr.innerHTML) agr.innerHTML = AGREEMENT_HTML;
   box.hidden = false;
-  const btn = $("#welcome-accept");
-  if (btn) btn.focus({ preventScroll: true });
+  $("#app").inert = true;
+  const card = $(".welcome-card", box);
+  card.scrollTop = 0;
+  card.focus({ preventScroll: true });
 }
 
 function toast(text) {
@@ -352,7 +356,7 @@ function showLogin() {
   hideBoot();
   $("#login").hidden = false;
   $("#app").hidden = true;
-  hideScreenNow($("#game"));
+  $("#game").hidden = true;
 }
 
 function showApp() {
@@ -389,16 +393,16 @@ function apply(data) {
     else sfx("push");
   }
   renderGameGrid();
-  renderDaily();
+
   renderLeaderboard();
   renderFeed();
-  if (S.tab === "social" && S.lbPeriod && S.lbPeriod !== "day") refreshLeaderboard();
   if (S.game === "roulette") renderRouletteRecent();
   const pauseBanner = $("#pause-banner");
   if (pauseBanner && S.data.config) {
     pauseBanner.hidden = !S.data.config.paused;
     pauseBanner.textContent = S.data.config.pauseText || "Казино временно на паузе. Скоро продолжим.";
   }
+  if (S.tab === "social") renderDuelEstimate();
   if (S.tab === "wallet") renderWallet();
   if (S.sheetKind === "history") renderHistory();
   if (S.tab === "profile") renderProfile();
@@ -407,6 +411,7 @@ function apply(data) {
 
 function setTab(tab) {
   S.tab = tab;
+  $("#app").dataset.page = tab;
   const active = tab === "fair" ? "profile" : tab;
   $$(".navbtn").forEach((b) => {
     const on = b.dataset.tab === active;
@@ -426,58 +431,36 @@ function setTab(tab) {
     }, 15000);
   }
   if (tab === "wallet") renderWallet();
-  if (tab === "social") { renderLeaderboard(); renderFeed(); loadPvp(); if (S.lbPeriod !== "day") refreshLeaderboard(); }
+  if (tab === "social") { renderLeaderboard(); renderFeed(); loadPvp(); }
   if (tab === "profile") renderProfile();
   if (tab === "fair") renderFair();
 }
 
 function openSheet(title, html, kind = "") {
-  clearTimeout(closeSheet._timer);
-  const sheet = $("#sheet");
-  sheet.classList.remove("closing");
+  if ($("#sheet").hidden) {
+    openSheet.trigger = document.activeElement;
+    openSheet.background = Array.from(document.body.children).filter(el => !el.inert && !el.matches("#sheet, #toast, script, style, svg"));
+    openSheet.background.forEach(el => { el.inert = true; });
+  }
   $("#sheet-title").textContent = title;
   $("#sheet-body").innerHTML = html;
-  sheet.hidden = false;
+  $("#sheet").hidden = false;
   document.body.style.overflow = "hidden";
   S.sheetKind = kind;
+  const panel = $("#sheet .sheet-panel");
+  panel.scrollTop = 0;
+  panel.focus({ preventScroll: true });
   $$("[data-close]", $("#sheet-body")).forEach((b) => b.addEventListener("click", closeSheet));
 }
 
-function showScreen(el) {
-  if (!el) return;
-  clearTimeout(el._hideTimer);
-  el.classList.remove("closing");
-  el.hidden = false;
-}
-
-function hideScreen(el) {
-  if (!el || el.hidden) return;
-  el.classList.add("closing");
-  clearTimeout(el._hideTimer);
-  el._hideTimer = setTimeout(() => {
-    el.hidden = true;
-    el.classList.remove("closing");
-  }, 170);
-}
-
-function hideScreenNow(el) {
-  if (!el) return;
-  clearTimeout(el._hideTimer);
-  el.classList.remove("closing");
-  el.hidden = true;
-}
-
 function closeSheet() {
-  const sheet = $("#sheet");
-  if (!sheet || sheet.hidden) return;
-  sheet.classList.add("closing");
-  clearTimeout(closeSheet._timer);
-  closeSheet._timer = setTimeout(() => {
-    sheet.hidden = true;
-    sheet.classList.remove("closing");
-    document.body.style.overflow = "";
-    S.sheetKind = "";
-  }, 170);
+  if ($("#sheet").hidden) return;
+  $("#sheet").hidden = true;
+  openSheet.background?.forEach(el => { el.inert = false; });
+  openSheet.trigger?.focus({ preventScroll: true });
+  openSheet.background = openSheet.trigger = null;
+  document.body.style.overflow = "";
+  S.sheetKind = "";
 }
 
 function hideBoot() {

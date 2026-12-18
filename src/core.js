@@ -201,6 +201,7 @@ export function sanitizeRound(row) {
   } else if (row.game === "mines") {
     base.state = {
       mines: state.mines,
+      maxPayout: row.max_payout,
       picks: state.picks || [],
       multiplier: state.multiplier || 1,
       nextMultiplier: state.nextMultiplier || 0,
@@ -210,15 +211,21 @@ export function sanitizeRound(row) {
     base.state = {
       player: Array.isArray(state.player) ? state.player : [],
       dealerUp: (state.dealer || [])[0] || null,
+      maxPayout: row.max_payout,
       dealerCount: (state.dealer || []).length,
       playerValue: state.player ? G.bjValue(state.player).total : 0,
     };
   } else if (row.game === "hilo") {
     base.state = {
       baseCard: state.baseCard || null,
+      higherCount: Number.isInteger(state.baseRank) ? G.hiloWinCount(state.baseRank, "higher") : 0,
+      lowerCount: Number.isInteger(state.baseRank) ? G.hiloWinCount(state.baseRank, "lower") : 0,
+      maxPayout: row.max_payout,
       multHigher: state.multHigher || 0,
       multLower: state.multLower || 0,
     };
+  } else if (row.game === "coinflip") {
+    base.state = { choice: state.choice || "heads" };
   }
   return base;
 }

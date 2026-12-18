@@ -1,10 +1,11 @@
 import http from "node:http";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createEnv } from "./local/env.mjs";
 import worker from "./src/index.js";
 
-const root = path.dirname(new URL(import.meta.url).pathname);
+const root = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.join(root, "dev.db");
 if (process.argv.includes("--reset") && fs.existsSync(dbFile)) fs.unlinkSync(dbFile);
 const { env } = createEnv({
@@ -36,5 +37,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Слоты 67 dev: http://127.0.0.1:${port}`);
+  console.log(`Clover dev: http://127.0.0.1:${port}`);
 });
