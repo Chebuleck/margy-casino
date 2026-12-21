@@ -31,6 +31,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          # the action's default list includes the removed 'tools' package
+          packages: platform-tools
       - run: sdkmanager "platforms;android-35"
       - name: Compile debug APK
         working-directory: android

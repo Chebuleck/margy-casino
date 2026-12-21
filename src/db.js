@@ -48,6 +48,8 @@ export async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS idx_auth_tickets_exp ON auth_tickets(expires_at)",
     "CREATE INDEX IF NOT EXISTS withdrawals_user_created ON withdrawals(user_id, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_pvp_joiner ON pvp_matches(joiner_id, status)",
+    "ALTER TABLE limits ADD COLUMN limit_extra INTEGER DEFAULT 0",
+    "ALTER TABLE limits ADD COLUMN limit_steps INTEGER DEFAULT 0",
   ];
   let criticalOk = true;
   for (const sql of statements) {

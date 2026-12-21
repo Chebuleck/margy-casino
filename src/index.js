@@ -1,6 +1,6 @@
 import { q, config, nowSec, json, HttpError, sameOrigin, clientIp, enforceRate, readJson } from "./core.js";
 import { requireUser, authError, handleAuthStart, handleAuthCallback, handleAuthCodeExchange, handleAuthLogout, handleMockLogin } from "./auth.js";
-import { handleState, handlePromoRedeem, handleDeposit, handleWithdraw, handleCancelWithdraw, handleFaucet, handleSetSeed, handlePublicProfile, handleDemoToggle, handleSelfExclude, processQueue, syncBudget, reconcileExposureCounter } from "./wallet.js";
+import { handleState, handleLimitIncrease, handlePromoRedeem, handleDeposit, handleWithdraw, handleCancelWithdraw, handleFaucet, handleSetSeed, handlePublicProfile, handleDemoToggle, handleSelfExclude, processQueue, syncBudget, reconcileExposureCounter } from "./wallet.js";
 import { handleDice, handleSlots, handleHiloStart, handleHiloGuess, handleBlackjackStart, handleBlackjackHit, handleBlackjackDouble, handleBlackjackStand, handleRoulette, handleMinesStart, handleMinesPick, handleMinesCashout, handleCrashStart, handleCrashStatus, handleCrashCashout, settleStaleCrash, settleStuckInstant, settleStuckRounds, settleCrashMissingPoint } from "./games-handlers.js";
 import { handlePvpCreate, handlePvpList, handlePvpMine, handlePvpGet, handlePvpJoin, handlePvpCancel, handlePvpMove, handlePvpQueue, handlePvpQueueStatus, handlePvpQueuePoll, handlePvpQueueLeave, pvpCleanupExpired, pvpCronDurakSweep } from "./pvp-handlers.js";
 import { handleAdminPanel, handleAdminAction } from "./admin.js";
@@ -55,7 +55,8 @@ async function route(request, env) {
       path === "/api/wallet/deposit" ||
       path === "/api/wallet/withdraw" ||
       path === "/api/wallet/cancel" ||
-      path === "/api/wallet/faucet"
+      path === "/api/wallet/faucet" ||
+      path === "/api/wallet/limit"
     ) {
       await enforceRate(env, `api-user:${user.id}:wallet`, 60);
     } else if (request.method === "POST") {
@@ -89,6 +90,7 @@ async function route(request, env) {
     if (path === "/api/wallet/withdraw" && method === "POST") return json(await handleWithdraw(env, user, body));
     if (path === "/api/wallet/cancel" && method === "POST") return json(await handleCancelWithdraw(env, user, body));
     if (path === "/api/wallet/faucet" && method === "POST") return json(await handleFaucet(env, user));
+    if (path === "/api/wallet/limit" && method === "POST") return json(await handleLimitIncrease(env, user));
     if (path === "/api/seed" && method === "POST") return json(await handleSetSeed(env, user, body));
     if (path === "/api/self-exclude" && method === "POST") return json(await handleSelfExclude(env, user, body));
     if (path === "/api/games/dice" && method === "POST") return json(await handleDice(env, user, body));

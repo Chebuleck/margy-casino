@@ -33,7 +33,9 @@ export async function makeSession(env, userId) {
     t,
     t + SESSION_TTL
   );
-  await q.run(env.DB, "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", userId, hash);
+  // Keep other live sessions (app + browser + other devices) so logging in
+  // on one client never signs the others out; only prune this user's expired rows.
+  await q.run(env.DB, "DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?", userId, t);
   return token;
 }
 
@@ -185,8 +187,9 @@ export async function handleAuthCallback(env, request) {
   }
   let info;
   let access;
+  let token;
   try {
-    const token = await M.exchangeCode(env, code, authBase(env, request) + "/auth/callback");
+    token = await M.exchangeCode(env, code, authBase(env, request) + "/auth/callback");
     access = token.access_token || token.token || "";
     if (!access) return redirect("/?error=" + encodeURIComponent("Margy ID не выдал токен"));
     info = await M.userinfo(env, access);

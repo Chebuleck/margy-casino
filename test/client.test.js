@@ -5,6 +5,8 @@ import vm from "node:vm";
 import { rouletteReturn } from "../src/games.js";
 
 const read = name => readFileSync(new URL("../public/" + name, import.meta.url), "utf8");
+// Game scripts in the order index.html loads them.
+const readGames = () => [...read("index.html").matchAll(/<script src="\/(js\/games[\w-]*\.js)/g)].map(m => read(m[1])).join("\n");
 const html = read("index.html");
 
 test("all scripts referenced by the page exist and compile together", () => {
@@ -90,7 +92,7 @@ test("catalog initializes once, filters cards and restores the entire grid", () 
     querySelectorAll:key => key.includes("catalog-filters") ? controls : items
   }});
   grid.querySelectorAll=ctx.document.querySelectorAll;
-  vm.runInContext(read("js/core.js")+"\n"+read("js/games.js"),ctx);
+  vm.runInContext(read("js/core.js")+"\n"+readGames(),ctx);
   for(const id of vm.runInContext("GAMES.map(g => g.id)",ctx)){
     items.push({dataset:{game:id},classList:{toggle(){}},addEventListener(){}});
     assert.match(read("art/"+id+".svg"), /<svg/);
@@ -126,7 +128,7 @@ test("history reports net change, refunds and pending rounds independently", () 
 
 test("game banners distinguish net profit, partial loss and returned bets", () => {
   const ctx=vm.createContext({fmt:String});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   for(const [payout,tone,title] of [[50,"lose","−50"],[100,"neutral","Возврат ставки"],[180,"win","+80"]]){
     const round={bet:100,payout};
     assert.equal(ctx.resultTone(round),tone);
@@ -137,7 +139,7 @@ test("game banners distinguish net profit, partial loss and returned bets", () =
 
 test("reduced motion honors either system or Clover preference", () => {
   const ctx=vm.createContext({document:{documentElement:{dataset:{motion:"off"}}},matchMedia:()=>({matches:false})});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   assert.equal(ctx.reduceMotion(),true);
   ctx.document.documentElement.dataset.motion="on";
   assert.equal(ctx.reduceMotion(),false);
@@ -244,7 +246,7 @@ test("withdrawal preserves amount on repricing and stops if closed during valida
 test("Dice shows strict odds but retains server pricing at every threshold", async () => {
   const {diceMultiplier,diceWin}=await import("../src/games.js");
   const ctx=vm.createContext({fmt:String});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   for(const direction of ["over","under"]) for(let target=2;target<=98;target++) {
     const quote=ctx.dicePreview(direction,target,1234);
     let wins=0;
@@ -264,7 +266,7 @@ test("Hi-Lo restores the committed bet, displays capped returns and disables imp
   const {BJ_RANKS,hiloMultiplier}=await import("../src/games.js");
   const body={}, S={hilo:{bet:2},data:{config:{}}};
   const ctx=vm.createContext({S,fmt:String,escapeHtml:String,$:id=>id==="#game-body"?body:null,$$:()=>[]});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   for(const [baseRank,rank] of BJ_RANKS.entries()){
     const round=sanitizeRound({game:"hilo",bet:100,status:"running",max_payout:80,
       state_json:JSON.stringify({baseRank,baseCard:{rank,suit:"♠"},secondRank:5,
@@ -285,7 +287,7 @@ test("Mines keeps picked cells disabled, respects payout cap and retains the fin
   const area={}, banner={}, round={status:"running",bet:100,state:{picks:[0,4],mines:5,multiplier:2,maxPayout:130}};
   const ctx=vm.createContext({S:{mines:{round,mines:3}},fmt:String,GEM_SVG:"gem",BOMB_SVG:"bomb",
     $:id=>id==="#mines-area"?area:id==="#mines-banner"?banner:null,$$:()=>[]});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   ctx.renderMinesArea();
   assert.match(area.innerHTML,/Клетка 1, открыта" disabled/);
   assert.match(area.innerHTML,/Забрать 130/);
@@ -305,7 +307,7 @@ test("Blackjack restores the hand and offers double only on two cards with enoug
     player:[card,card],playerValue:10,dealerUp:card,dealerCount:2,maxPayout:300}};
   const S={bj:{},data:{activeRounds:[hand],rounds:[],config:{maxWin:800},chips:80}};
   const ctx=vm.createContext({S,fmt:String,escapeHtml:String,$:id=>id==="#game-body"?body:null});
-  vm.runInContext(read("js/games.js"),ctx);
+  vm.runInContext(readGames(),ctx);
   ctx.renderBlackjack();
   assert.match(body.innerHTML,/id="bj-double"\s+disabled/);
   assert.match(body.innerHTML,/300 фишек/);
