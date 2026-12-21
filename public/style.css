@@ -1053,3 +1053,11 @@ body.demo #hero-deposit{display:none}
 .welcome-card .welcome-sub{margin:8px 0 12px}
 .welcome-card .sheet-note{margin:14px 0;line-height:1.45}
 .welcome-card .welcome-feats{font-size:14px;line-height:1.5}
+
+.game-card[data-game="cases"]{--card-tint:#ffb13d}
+.game-card[data-game="pickaxe"]{--card-tint:#8bd36b}
+.game-card[data-game="plinko"]{--card-tint:#ff6fb1}
+.game-card[data-game="upgrade"]{--card-tint:#46d98a}
+.game-card[data-game="wheel"]{--card-tint:#ffd84d}
+.game-card[data-game="suit"]{--card-tint:#ff6b6b}
+.game-card[data-game="duel"]{--card-tint:#b16bff}

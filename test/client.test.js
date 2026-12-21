@@ -15,10 +15,10 @@ test("all scripts referenced by the page exist and compile together", () => {
   new vm.Script(scripts.map(read).join("\n;\n"));
 });
 
-test("lobby lists seven unique games and retains the PvP duel", () => {
+test("lobby lists fourteen unique games and retains the PvP duel", () => {
   const ids = vm.runInNewContext(read("js/core.js") + "\nGAMES.map(g => g.id)", {});
-  assert.equal(new Set(ids).size, 7);
-  assert.equal(ids.length, 7);
+  assert.equal(new Set(ids).size, 14);
+  assert.equal(ids.length, 14);
   assert.ok(!ids.includes("coinflip"));
   assert.match(html, /data-pvp-game="coinflip"/);
 });
@@ -101,8 +101,8 @@ test("catalog initializes once, filters cards and restores the entire grid", () 
   const old = controls[0].click;
   ctx.renderGameGrid();
   assert.equal(controls[0].click,old);
-  assert.equal((grid.innerHTML.match(/class="game-art"/g)||[]).length,7);
-  for(const [index,count] of [[1,2],[2,2],[3,3],[0,7]]){
+  assert.equal((grid.innerHTML.match(/class="game-art"/g)||[]).length,14);
+  for(const [index,count] of [[1,4],[2,4],[3,6],[0,14]]){
     controls[index].click();
     assert.equal(items.filter(card=>!card.hidden).length,count);
     assert.deepEqual(controls.filter(c=>c["aria-pressed"]==="true"),[controls[index]]);

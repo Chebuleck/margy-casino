@@ -2,6 +2,7 @@ import { q, config, nowSec, nowMs, dayKey, json, HttpError, ensureWallet, appRow
 import { debitChips, creditChips, checkBet, checkDaily, dailyLimit, reserveExposure, releaseExposure, availableCap, processQueue, statePayload, reserveState } from "./wallet.js";
 import { floatStream, sha256Hex, randomHex } from "./fair.js";
 import * as G from "./games.js";
+import { INSTANT_GAMES } from "./instant.js";
 import { randomId } from "./crypto.js";
 
 export async function crashDeadline(row) {
@@ -113,7 +114,7 @@ export async function settleStuckInstant(env) {
   const rows =
     (await q.all(
       env.DB,
-      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette', 'coinflip') AND status = 'running' AND created_at < ? LIMIT 20",
+      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette', 'coinflip', 'upgrade', 'cases', 'pickaxe', 'plinko', 'wheel', 'suit', 'duel') AND status = 'running' AND created_at < ? LIMIT 20",
       nowSec() - 120
     )).results || [];
   for (const row of rows) {
@@ -376,6 +377,21 @@ export async function handleDice(env, user, body) {
   const payout = win ? Math.floor(started.round.bet * multiplier) : 0;
   const result = { roll, target, direction, chance: G.diceChance(direction, target), multiplier, win };
   const round = await finishInstant(env, started.round, payout, result, multiplier);
+  return statePayload(env, user, { round: sanitizeRound(round) });
+}
+
+export async function handleInstant(env, user, game, body) {
+  const spec = INSTANT_GAMES[game];
+  const params = spec.parse(body);
+  if (!params) throw new HttpError("Выбери вариант ставки", 400);
+  const clientSeed = String(body.clientSeed || "").slice(0, 64);
+  if (clientSeed) await q.run(env.DB, "UPDATE users SET client_seed = ? WHERE id = ?", clientSeed, user.id);
+  const started = await beginRound(env, user, game, body.bet, body.idem);
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, spec.draws);
+  const { multiplier, result } = spec.play(floats, params);
+  const payout = Math.floor(started.round.bet * multiplier);
+  const round = await finishInstant(env, started.round, payout, { ...result, multiplier, win: payout > started.round.bet }, multiplier);
   return statePayload(env, user, { round: sanitizeRound(round) });
 }
 

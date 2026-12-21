@@ -71,7 +71,7 @@ function scheduleFeeRefresh() {
   }, ms);
 }
 
-const groups = {cards:["blackjack","hilo"], table:["dice","roulette"], arcade:["crash","mines","slots"]};
+const groups = {cards:["blackjack","hilo","suit","duel"], table:["dice","roulette","upgrade","wheel"], arcade:["crash","mines","slots","cases","pickaxe","plinko"]};
 
 function filterCatalog(key) {
   const ids = groups[key];
@@ -140,6 +140,7 @@ function renderGame() {
   else if (S.game === "roulette") renderRoulette();
   else if (S.game === "blackjack") renderBlackjack();
   else if (S.game === "hilo") renderHilo();
+  else if (MODERN_GAMES.includes(S.game)) renderModern();
 }
 
 function betRow(id, value, min, max, step = 10) {
