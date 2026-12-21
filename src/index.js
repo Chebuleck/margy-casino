@@ -1,9 +1,10 @@
 import { q, config, nowSec, json, HttpError, sameOrigin, clientIp, enforceRate, readJson } from "./core.js";
 import { requireUser, authError, handleAuthStart, handleAuthCallback, handleAuthCodeExchange, handleAuthLogout, handleMockLogin } from "./auth.js";
 import { handleState, handleLimitIncrease, handlePromoRedeem, handleDeposit, handleWithdraw, handleCancelWithdraw, handleFaucet, handleSetSeed, handlePublicProfile, handleDemoToggle, handleSelfExclude, processQueue, syncBudget, reconcileExposureCounter } from "./wallet.js";
-import { handleDice, handleSlots, handleHiloStart, handleHiloGuess, handleBlackjackStart, handleBlackjackHit, handleBlackjackDouble, handleBlackjackStand, handleRoulette, handleMinesStart, handleMinesPick, handleMinesCashout, handleCrashStart, handleCrashStatus, handleCrashCashout, settleStaleCrash, settleStuckInstant, settleStuckRounds, settleCrashMissingPoint } from "./games-handlers.js";
+import { handleDice, handleInstant, handleSlots, handleHiloStart, handleHiloGuess, handleBlackjackStart, handleBlackjackHit, handleBlackjackDouble, handleBlackjackStand, handleRoulette, handleMinesStart, handleMinesPick, handleMinesCashout, handleCrashStart, handleCrashStatus, handleCrashCashout, settleStaleCrash, settleStuckInstant, settleStuckRounds, settleCrashMissingPoint } from "./games-handlers.js";
 import { handlePvpCreate, handlePvpList, handlePvpMine, handlePvpGet, handlePvpJoin, handlePvpCancel, handlePvpMove, handlePvpQueue, handlePvpQueueStatus, handlePvpQueuePoll, handlePvpQueueLeave, pvpCleanupExpired, pvpCronDurakSweep } from "./pvp-handlers.js";
 import { handleAdminPanel, handleAdminAction } from "./admin.js";
+import { INSTANT_GAMES } from "./instant.js";
 import { ensureSchema } from "./db.js";
 import { clearCookie, parseCookies } from "./crypto.js";
 import { sha256Hex } from "./fair.js";
@@ -94,6 +95,8 @@ async function route(request, env) {
     if (path === "/api/seed" && method === "POST") return json(await handleSetSeed(env, user, body));
     if (path === "/api/self-exclude" && method === "POST") return json(await handleSelfExclude(env, user, body));
     if (path === "/api/games/dice" && method === "POST") return json(await handleDice(env, user, body));
+    const instant = path.startsWith("/api/games/") ? path.slice("/api/games/".length) : "";
+    if (method === "POST" && Object.hasOwn(INSTANT_GAMES, instant)) return json(await handleInstant(env, user, instant, body));
     if (path === "/api/games/slots" && method === "POST") return json(await handleSlots(env, user, body));
     if (path === "/api/games/roulette" && method === "POST") return json(await handleRoulette(env, user, body));
     if (path === "/api/games/mines/start" && method === "POST") return json(await handleMinesStart(env, user, body));

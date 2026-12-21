@@ -2,6 +2,7 @@ import { q, config, nowSec, dayKey, json, HttpError, ensureWallet, appRow, fairF
 import { randomId, encryptToken, decryptToken } from "./crypto.js";
 import { sha256Hex, randomHex, floatStream } from "./fair.js";
 import { hourlyWithdrawFeeBps, feeRefreshAt } from "./fees.js";
+import { INSTANT_TABLES } from "./instant.js";
 import * as M from "./margy.js";
 import { settleStaleCrash } from "./games-handlers.js";
 
@@ -476,6 +477,7 @@ export async function statePayload(env, user, extra = {}) {
       paused: !!(appRowNow && appRowNow.paused),
       pauseText: (appRowNow && appRowNow.pause_text) || "",
       mock: cfg.mock,
+      games: INSTANT_TABLES,
     },
     user: {
       id: fresh.id,

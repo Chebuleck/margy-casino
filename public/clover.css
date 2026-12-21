@@ -211,3 +211,37 @@ body.compact .hero-card{padding:14px}
 .limit-warn{margin:0 0 10px;font-size:14px;line-height:1.5}
 .limit-warn.lead{font-size:17px;font-weight:800;font-family:Unbounded,system-ui,sans-serif;line-height:1.3}
 .limit-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 10px}
+
+/* One-shot games */
+.mg-stage{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:230px;padding:16px;border-radius:var(--curve);border:1px solid var(--line);background:var(--surface);overflow:hidden}
+.mg-options{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.mg-options button{flex:1 0 72px;min-height:44px;padding:6px 10px;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.mg-options button[aria-pressed=true]{border-color:var(--md-sys-color-primary);background:color-mix(in srgb,var(--md-sys-color-primary) 18%,transparent)}
+.mg-options small{display:block;font-size:11px;font-weight:400;color:var(--muted)}
+.mg-odds{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
+.mg-odds span{font-size:12px;padding:4px 8px;border-radius:8px;border:1px solid var(--line)}
+.case-window{position:relative;width:100%;overflow:hidden}
+.case-window::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1px;background:#ffc053}
+.case-strip{display:flex;gap:8px;width:max-content}
+.case-item{width:84px;height:84px;display:grid;place-items:center;border-radius:12px;font-weight:800;font-size:18px;border:1px solid var(--line);border-bottom:4px solid var(--tier)}
+.mine-shaft{display:flex;flex-direction:column;gap:4px;width:min(220px,100%)}
+.mine-block{height:38px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-radius:6px;font-weight:700;font-size:13px;color:#fff;text-shadow:0 1px 2px #0009;background:#3a4650;transition:background .2s,transform .2s}
+.mine-block.dirt{background:#7a5235}.mine-block.stone{background:#6f767d}.mine-block.coal{background:#33363a}.mine-block.iron{background:#a7826a}.mine-block.gold{background:#c99a20}.mine-block.diamond{background:#1fa7a0}
+.mine-block.hit{transform:scale(1.04)}
+.plinko-board{width:min(320px,100%)}
+.plinko-bins{display:grid;grid-template-columns:repeat(11,1fr);gap:2px;width:min(320px,100%);font-size:10px;text-align:center;font-weight:700}
+.plinko-bins span{padding:4px 0;border-radius:4px;background:color-mix(in srgb,#ff6fb1 20%,transparent)}
+.plinko-bins span.on{background:#ff6fb1;color:#210612}
+.ring-box{position:relative;width:220px;height:220px}
+.ring-face{width:100%;height:100%;border-radius:50%}
+.ring-hole{position:absolute;inset:22px;border-radius:50%;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.ring-hole b{font-size:32px}.ring-hole small{color:var(--muted)}
+.ring-arm{position:absolute;inset:0;pointer-events:none}
+.ring-arm::after{content:"";position:absolute;left:50%;top:-4px;width:6px;height:32px;margin-left:-3px;border-radius:3px;background:#ffc053}
+.wheel-box{position:relative;width:240px;height:240px}
+.wheel-box svg{width:100%;height:100%}
+.wheel-pin{position:absolute;left:50%;top:-6px;margin-left:-9px;border:9px solid transparent;border-top:18px solid #ffc053;border-bottom:0}
+.mg-cards{display:flex;gap:24px;align-items:flex-end}
+.mg-cards figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px}
+.mg-cards .bj-card{width:84px;height:120px}
+.mg-cards .bj-card b{font-size:34px}

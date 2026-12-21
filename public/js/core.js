@@ -18,6 +18,13 @@ const GAMES = [
   { id: "roulette", name: "Roulette", sub: "Американская, 0 и 00", tag: "цвет 47,4%", icon: "i-roulette" },
   { id: "blackjack", name: "Blackjack", sub: "Набери 21, дилер стоит на 17", tag: "блэкджек 3:2", icon: "i-cards" },
   { id: "hilo", name: "Hi-Lo", sub: "Следующая карта выше или ниже", tag: "по шансам", icon: "i-hilo" },
+  { id: "cases", name: "Кейсы", sub: "Открой и забери", tag: "до 20x", icon: "i-slots" },
+  { id: "pickaxe", name: "Кирка", sub: "Шесть ударов вглубь", tag: "до 18x", icon: "i-bomb" },
+  { id: "plinko", name: "Плинко", sub: "Шарик сквозь штыри", tag: "до 15x", icon: "i-dice" },
+  { id: "upgrade", name: "Апгрейд", sub: "Выбери цель и крути", tag: "до 20x", icon: "i-roulette" },
+  { id: "wheel", name: "Колесо", sub: "Крути на удачу", tag: "до 5x", icon: "i-roulette" },
+  { id: "suit", name: "Масть", sub: "Угадай цвет или масть", tag: "до 3.84x", icon: "i-cards" },
+  { id: "duel", name: "Дуэль карт", sub: "Чья карта старше", tag: "ничья 12x", icon: "i-cards" },
 ];
 
 const SYMBOLS = {
