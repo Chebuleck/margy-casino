@@ -8,25 +8,7 @@
   Cross-Origin-Resource-Policy: same-site
   Content-Security-Policy: default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz
 
-/js/core.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/games.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/wallet.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/social.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/profile.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/admin.js
-  Cache-Control: public, max-age=31536000, immutable
-
-/js/init.js
+/js/*
   Cache-Control: public, max-age=31536000, immutable
 
 /md.js

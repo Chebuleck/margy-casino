@@ -160,6 +160,10 @@ $("#open-fair").addEventListener("click", () => setTab("fair"));
 
 $("#fair-back").addEventListener("click", () => setTab("profile"));
 
+$("#limit-card").addEventListener("click", (event) => {
+  if (event.target.closest("[data-limit-increase]")) openLimitIncrease();
+});
+
 $("#self-exclude").addEventListener("click", async () => {
   if (!confirm("Заблокировать игру на 24 часа?")) return;
   try {

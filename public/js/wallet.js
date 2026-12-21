@@ -100,8 +100,73 @@ function renderWallet() {
     <div class="bar"><i style="width:${pct}%"></i></div>
     <div class="row"><span>Выигрыш</span><b>${fmt(day.won)}</b></div>
     <div class="row"><span>Проигрыш</span><b>${fmt(day.lost)}</b></div>
-    <div class="row" style="margin-top:6px"><span>Максимальный выигрыш за раунд</span><b>${fmt(d.config.maxWin)}</b></div>`;
+    <div class="row" style="margin-top:6px"><span>Максимальный выигрыш за раунд</span><b>${fmt(d.config.maxWin)}</b></div>${limitIncreaseButton()}`;
   $("#mock-tools").hidden = !d.config.mock;
+}
+
+// Betting is stuck once the rest of the limit is below the minimum bet.
+function limitReached(day) {
+  const min = (S.data.config && S.data.config.minBet) || 1;
+  return !!day.limit && day.limit - day.wagered < min;
+}
+
+function limitIncreaseButton() {
+  if (!S.data || S.data.demoMode || !limitReached(S.data.day || {})) return "";
+  const next = S.data.day.next;
+  const hint = next
+    ? next.cost ? `${fmt(next.cost)} фишек → +${fmt(next.add)}` : `бесплатно +${fmt(next.add)}`
+    : "больше не повышаем сегодня";
+  return `<div class="limit-inc-row"><button class="btn btn-sm btn-outline" type="button" data-limit-increase>Увеличение лимита</button><span class="limit-inc-hint">${hint}</span></div>`;
+}
+
+function openLimitIncrease() {
+  const d = S.data;
+  if (!d) return;
+  if (d.demoMode) return toast("В демо-режиме лимит не повышается");
+  const day = d.day || {};
+  if (!day.next) {
+    openSheet(
+      "Дневной лимит",
+      `<p class="limit-warn lead">Сегодня лучше остановиться.</p>
+       <p class="limit-warn">Лимит больше не повышается — даже за фишки. Он обновится завтра, а игра никуда не денется.</p>
+       <button class="btn btn-tonal" type="button" data-close>Понятно</button>`
+    );
+    return;
+  }
+  const cost = Number(day.next.cost || 0);
+  const add = Number(day.next.add || 0);
+  const nextLimit = Number(day.limit || 0) + add;
+  const serious = Number(day.steps || 0) === 1;
+  const body = serious
+    ? `<p class="limit-warn lead">Это уже не остановка.</p>
+       <p class="limit-warn">Ты второй раз за сегодня просишь поднять лимит — значит, игра перестала быть просто развлечением.</p>
+       <p class="limit-warn">Продолжение может стоить дорого: ставь только то, что готов потерять. Повышение обойдётся в <b>${fmt(cost)} фишек</b>, добавит <b>+${fmt(add)}</b>, лимит станет ${fmt(nextLimit)}. Это последнее повышение на сегодня.</p>`
+    : `<p class="limit-warn lead">Остановись вовремя.</p>
+       <p class="limit-warn">Дневной лимит — это защита от импульсивных решений, а не препятствие. Приложение не отвечает за твои дальнейшие ставки и потери.</p>
+       <p class="limit-warn">Если решишь продолжить, лимит на сегодня вырастет на <b>${fmt(add)}</b> (до ${fmt(nextLimit)}) — бесплатно, но только один раз.</p>`;
+  openSheet(
+    "Увеличение лимита",
+    `${body}
+     <div class="limit-actions">
+       <button class="btn btn-tonal" type="button" data-close>Остановиться</button>
+       <button class="btn btn-primary" type="button" id="limit-inc-go">${cost ? `Заплатить ${fmt(cost)} и увеличить` : "Увеличить лимит"}</button>
+     </div>
+     <p class="sheet-note">${serious ? "Это последний шаг: после него лимит останется прежним до конца дня." : "Следующее повышение будет платным и серьёзнее."}</p>`
+  );
+  const go = $("#limit-inc-go");
+  go.addEventListener("click", async () => {
+    go.disabled = true;
+    try {
+      const data = await api("/api/wallet/limit", {});
+      apply(data);
+      closeSheet();
+      toast(`Лимит увеличен до ${fmt(data.day.limit)} фишек`);
+    } catch (error) {
+      toast(error.message);
+      go.disabled = false;
+      try { apply(await api("/api/state")); } catch {}
+    }
+  });
 }
 
 function openHistorySheet() {

@@ -203,6 +203,82 @@ test("daily wager limit blocks further bets", async () => {
   close();
 });
 
+test("daily limit escalation: free raise, chip raise, then hard stop", async () => {
+  const { alice, close } = await setup({ DAILY_WAGER: "100", MAX_BET: "5000", MAX_WIN: "10000" });
+  await alice.post("/api/wallet/deposit", { amount: 5000, idem: "lim-dep" });
+  const start = await alice.get("/api/state");
+  assert.equal(start.data.day.limit, 100);
+  assert.equal(start.data.day.steps, 0);
+  assert.equal(start.data.day.next.add, 1500);
+  assert.equal(start.data.day.next.cost, 0);
+  const early = await alice.post("/api/wallet/limit", {});
+  assert.equal(early.status, 400);
+  assert.match(early.data.error, /не исчерпан/);
+  const bet1 = await alice.post("/api/games/dice", { bet: 100, target: 2, direction: "under", idem: "lim-1" });
+  assert.equal(bet1.status, 200);
+  const beforeFree = await chipsOf(alice);
+  const raised = await alice.post("/api/wallet/limit", {});
+  assert.equal(raised.status, 200);
+  assert.equal(raised.data.day.limit, 1600);
+  assert.equal(raised.data.day.steps, 1);
+  assert.equal(raised.data.chips, beforeFree);
+  const bet2 = await alice.post("/api/games/dice", { bet: 1500, target: 2, direction: "under", idem: "lim-2" });
+  assert.equal(bet2.status, 200, JSON.stringify(bet2.data));
+  const beforePaid = await chipsOf(alice);
+  const paid = await alice.post("/api/wallet/limit", {});
+  assert.equal(paid.status, 200);
+  assert.equal(paid.data.day.limit, 4100);
+  assert.equal(paid.data.day.steps, 2);
+  assert.equal(paid.data.chips, beforePaid - 100);
+  const bet3 = await alice.post("/api/games/dice", { bet: 2500, target: 2, direction: "under", idem: "lim-3" });
+  assert.equal(bet3.status, 200, JSON.stringify(bet3.data));
+  const stop = await alice.post("/api/wallet/limit", {});
+  assert.equal(stop.status, 400);
+  assert.match(stop.data.error, /останов/);
+  assert.equal((await alice.get("/api/state")).data.day.limit, 4100);
+  close();
+});
+
+test("limit raise rolls back when chips are short", async () => {
+  const { alice, sqlite, close } = await setup({ DAILY_WAGER: "100", MAX_BET: "5000" });
+  const day = new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+  sqlite.exec("UPDATE wallets SET chips = 0");
+  sqlite.exec(
+    `INSERT INTO limits (user_id, day, wagered, won, lost, limit_extra, limit_steps) SELECT id, '${day}', 1600, 0, 0, 1500, 1 FROM users WHERE nickname = 'alice'`
+  );
+  const res = await alice.post("/api/wallet/limit", {});
+  assert.equal(res.status, 400);
+  const state = await alice.get("/api/state");
+  assert.equal(state.data.day.limit, 1600);
+  assert.equal(state.data.day.steps, 1);
+  close();
+});
+
+test("a player cannot shorten an active pause", async () => {
+  const { alice, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 1000, idem: "pause-dep" });
+  const paused = await alice.post("/api/self-exclude", { days: 7 });
+  const until = paused.data.user.selfExcludeUntil;
+  for (const days of [0, 1]) {
+    const res = await alice.post("/api/self-exclude", { days });
+    assert.equal(res.data.user.selfExcludeUntil, until);
+  }
+  const bet = await alice.post("/api/games/dice", { bet: 10, target: 50, direction: "under", idem: "pause-bet" });
+  assert.equal(bet.status, 403);
+  assert.equal((await alice.post("/api/wallet/limit", {})).status, 403);
+  close();
+});
+
+test("withdrawal above the balance creates no request and keeps chips", async () => {
+  const { alice, sqlite, close } = await setup();
+  await alice.post("/api/wallet/deposit", { amount: 100, idem: "wd-dep" });
+  const res = await alice.post("/api/wallet/withdraw", { amount: 500, idem: "wd-over" });
+  assert.equal(res.status, 400);
+  assert.equal(await chipsOf(alice), 100);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM withdrawals").get().n, 0);
+  close();
+});
+
 test("wallet mutations are rate limited", async () => {
   const { alice, close } = await setup();
   await alice.post("/api/wallet/deposit", { amount: 1000, idem: "rl-dep" });

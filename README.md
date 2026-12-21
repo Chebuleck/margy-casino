@@ -92,6 +92,8 @@ npx wrangler deploy
 
 GitHub Actions: `CI` гоняет тесты на push и PR, `Deploy` запускается вручную и требует секреты `CLOUDFLARE_API_TOKEN` и `CLOUDFLARE_ACCOUNT_ID`.
 
+После правки файлов в `public/` запусти `npm run version:assets`: он обновит `?v=` по содержимому. `npm run check` не пропустит устаревшие версии.
+
 ## Android
 
 В `android/` лежит Kotlin-оболочка для Margy Store: WebView открывает прод-сайт, OAuth Margy ID открывается в Custom Tabs с возвратом в приложение, внешние ссылки уходят в браузер.
@@ -103,7 +105,7 @@ cd android
 sh build.sh
 ```
 
-Без ключа подписи получится `build/sloty67-2.0.0-unsigned.apk`. Для подписанного релиза задай свой keystore вне git:
+Без ключа подписи получится `build/sloty67-2.0.2-unsigned.apk`. Для подписанного релиза задай свой keystore вне git:
 
 ```bash
 KEYSTORE=/path/to/release.jks KEYSTORE_PASS=... KEY_PASS=... KEY_ALIAS=sloty67 sh build.sh
@@ -131,7 +133,8 @@ KEYSTORE=/path/to/release.jks KEYSTORE_PASS=... KEY_PASS=... KEY_ALIAS=sloty67 s
 - Access-токены Margy хранятся в D1 в AES-GCM, сессии — HttpOnly cookie, в базе только sha256 хеш.
 - `client_secret` не попадает в браузер, все вызовы Margy идут с воркера.
 - Проверка Origin на `/api/*`, идемпотентность операций по `idem`.
-- Лимиты: ставка, дневной оборот, максимальный выигрыш, самоисключение на 24 часа.
+- Лимиты: ставка, дневной оборот, максимальный выигрыш, самоисключение на 24 часа (игрок не может снять его досрочно).
+- Дневной лимит можно поднять дважды: бесплатно на 1500, затем за 100 фишек на 2500.
 - 18+, виртуальные коины, не деньги.
 
 ## Честность

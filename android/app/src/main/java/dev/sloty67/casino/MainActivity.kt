@@ -52,6 +52,12 @@ class MainActivity : Activity() {
                 return true
             }
 
+            override fun onPageFinished(view: WebView, url: String?) {
+                // Persist cookies right away: a swipe from recents can kill the
+                // process before a fresh mc_session lands on disk.
+                flushCookies()
+            }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 if (url != null && isAllowed(url)) showingOffline = false
             }
@@ -84,7 +90,12 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        CookieManager.getInstance().flush()
+        flushCookies()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        flushCookies()
     }
 
     private fun intentUrl(intent: Intent?): String? {
@@ -111,8 +122,13 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        flushCookies()
         webView.destroy()
         super.onDestroy()
+    }
+
+    private fun flushCookies() {
+        runCatching { CookieManager.getInstance().flush() }
     }
 
     private fun isAllowed(url: String): Boolean {

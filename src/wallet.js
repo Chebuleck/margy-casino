@@ -115,6 +115,14 @@ export async function coinGrant(env, user, amount, note) {
   return M.grantCoins(env, token, amount, note);
 }
 
+// Daily limit escalation: the base limit can be raised twice per day.
+// First raise is free (+1500), the second costs 100 chips (+2500). After
+// that the limit stays put for the rest of the day, even for chips.
+export const LIMIT_STEPS = [
+  { add: 1500, cost: 0 },
+  { add: 2500, cost: 100 },
+];
+
 export async function dailyLimit(env, userId) {
   const day = dayKey();
   const row =
@@ -123,7 +131,43 @@ export async function dailyLimit(env, userId) {
       won: 0,
       lost: 0,
     };
-  return { ...row, day, limit: config(env).dailyWager };
+  const base = config(env).dailyWager;
+  const steps = Math.max(0, Math.min(LIMIT_STEPS.length, Number(row.limit_steps) || 0));
+  const extra = Math.max(0, Number(row.limit_extra) || 0);
+  return { ...row, day, base, steps, limit: base + extra, next: LIMIT_STEPS[steps] || null };
+}
+
+export async function handleLimitIncrease(env, user) {
+  if (user.demo_mode) throw new HttpError("В демо-режиме лимит не повышается", 400);
+  if (user.self_exclude_until && nowSec() < user.self_exclude_until) {
+    throw new HttpError("Вы поставили паузу. Загляните позже", 403, "self_excluded");
+  }
+  const day = await dailyLimit(env, user.id);
+  // Stuck counts as exhausted: less than a minimum bet is left.
+  if (day.limit - day.wagered >= config(env).minBet) throw new HttpError("Дневной лимит ещё не исчерпан", 400, "limit_open");
+  const step = day.next;
+  if (!step) {
+    throw new HttpError("Сегодня лимит больше не повышаем — лучше остановиться. Завтра лимит обновится.", 400, "limit_max");
+  }
+  await ensureWallet(env, user.id);
+  const t = nowSec();
+  // Raise and payment in one transaction. The raise applies only while the step
+  // is unchanged and the chips are there; the debit only if the raise applied.
+  const [raised] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE limits SET limit_extra = limit_extra + ?, limit_steps = limit_steps + 1 " +
+        "WHERE user_id = ? AND day = ? AND limit_steps = ? AND (SELECT chips FROM wallets WHERE user_id = ?) >= ?"
+    ).bind(step.add, user.id, day.day, day.steps, user.id, step.cost),
+    env.DB.prepare(
+      "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND changes() = 1"
+    ).bind(step.cost, t, user.id),
+  ]);
+  if (!raised.meta.changes) {
+    const fresh = await dailyLimit(env, user.id);
+    if (fresh.steps !== day.steps) throw new HttpError("Лимит уже обновлён — обнови экран", 409, "limit_conflict");
+    throw new HttpError("Недостаточно фишек — пополните", 400, "chips");
+  }
+  return statePayload(env, user);
 }
 
 export function checkBet(env, user, bet) {
@@ -139,10 +183,9 @@ export function checkBet(env, user, bet) {
 }
 
 export async function checkDaily(env, userId, bet) {
-  const cfg = config(env);
   const day = await dailyLimit(env, userId);
-  if (day.wagered + bet > cfg.dailyWager) {
-    throw new HttpError(`Дневной лимит — ${cfg.dailyWager} фишек`, 400, "limit");
+  if (day.wagered + bet > day.limit) {
+    throw new HttpError(`Дневной лимит — ${day.limit} фишек`, 400, "limit");
   }
 }
 
@@ -505,8 +548,7 @@ export async function handlePromoRedeem(env, user, body) {
     );
   } else {
     creditBatch.push(
-      env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id),
-      env.DB.prepare("UPDATE app SET budget_local = budget_local + ? WHERE id = 1").bind(promo.amount)
+      env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(promo.amount, t, user.id)
     );
   }
   creditBatch.push(
@@ -626,34 +668,26 @@ export async function handleWithdraw(env, user, body) {
   const coins = amount - fee;
   if (coins <= 0) throw new HttpError("Сумма слишком мала с учётом комиссии", 400);
   const id = randomId();
-  const debit = await q.run(
-    env.DB,
-    "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND chips >= ?",
-    amount,
-    nowSec(),
-    user.id,
-    amount
-  );
-  if (!debit.meta.changes) throw new HttpError("Недостаточно фишек", 400, "chips");
+  const t = nowSec();
+  // One transaction: the request row appears only if the balance covers it,
+  // and chips are debited only if the row appeared.
+  let created;
   try {
-    await q.run(
-      env.DB,
-      `INSERT INTO withdrawals (id, user_id, chips, fee, coins, status, idem, created_at)
-       VALUES (?, ?, ?, ?, ?, 'queued', ?, ?)`,
-      id,
-      user.id,
-      amount,
-      fee,
-      coins,
-      idem,
-      nowSec()
-    );
+    [created] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO withdrawals (id, user_id, chips, fee, coins, status, idem, created_at)
+         SELECT ?, ?, ?, ?, ?, 'queued', ?, ? FROM wallets WHERE user_id = ? AND chips >= ?`
+      ).bind(id, user.id, amount, fee, coins, idem, t, user.id, amount),
+      env.DB.prepare(
+        "UPDATE wallets SET chips = chips - ?, updated_at = ? WHERE user_id = ? AND EXISTS (SELECT 1 FROM withdrawals WHERE id = ?)"
+      ).bind(amount, t, user.id, id),
+    ]);
   } catch (insertError) {
-    await creditChips(env, user.id, amount);
     const dup = await q.one(env.DB, "SELECT * FROM withdrawals WHERE idem = ?", idem);
-    if (dup && dup.user_id === user.id) return statePayload(env, user, { withdrawal: dup });
+    if (dup && dup.user_id === user.id && dup.chips === amount) return statePayload(env, user, { withdrawal: dup });
     throw insertError;
   }
+  if (!created.meta.changes) throw new HttpError("Недостаточно фишек", 400, "chips");
 
   await processQueue(env);
   const row = await q.one(env.DB, "SELECT * FROM withdrawals WHERE id = ?", id);
@@ -666,13 +700,13 @@ export async function handleCancelWithdraw(env, user, body) {
   const row = await q.one(env.DB, "SELECT * FROM withdrawals WHERE id = ? AND user_id = ?", id, user.id);
   if (!row) throw new HttpError("Заявка не найдена", 404);
   if (row.status !== "queued") throw new HttpError("Заявку уже нельзя отменить", 409);
-  const res = await q.run(
-    env.DB,
-    "UPDATE withdrawals SET status = 'cancelled' WHERE id = ? AND status = 'queued'",
-    id
-  );
-  if (!res.meta.changes) throw new HttpError("Заявку уже обрабатывают", 409);
-  await creditChips(env, user.id, row.chips);
+  const [, cancelled] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ? AND EXISTS (SELECT 1 FROM withdrawals WHERE id = ? AND status = 'queued')"
+    ).bind(row.chips, nowSec(), user.id, id),
+    env.DB.prepare("UPDATE withdrawals SET status = 'cancelled' WHERE id = ? AND status = 'queued'").bind(id),
+  ]);
+  if (!cancelled.meta.changes) throw new HttpError("Заявку уже обрабатывают", 409);
   return statePayload(env, user);
 }
 
@@ -751,6 +785,7 @@ export async function handleDemoToggle(env, user, body) {
 export async function handleSelfExclude(env, user, body) {
   const days = Math.max(0, Math.min(365, Math.floor(Number(body.days) || 0)));
   const until = days ? nowSec() + days * 86400 : 0;
-  await q.run(env.DB, "UPDATE users SET self_exclude_until = ? WHERE id = ?", until, user.id);
+  // A player can start or extend a pause, never shorten it. Only an admin lifts it.
+  await q.run(env.DB, "UPDATE users SET self_exclude_until = MAX(COALESCE(self_exclude_until, 0), ?) WHERE id = ?", until, user.id);
   return statePayload(env, user);
 }
