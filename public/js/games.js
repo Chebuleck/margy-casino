@@ -95,7 +95,6 @@ function renderGameGrid() {
       <img class="game-art" src="/art/${g.id}.svg" alt="" width="200" height="146">
       <span class="gname">${g.name}</span>
       <span class="gsub">${g.sub}</span>
-      <span class="game-arrow" aria-hidden="true">↗</span>
     </button>`
   ).join("");
   $$("[data-game]", grid).forEach((b) => b.addEventListener("click", () => openGame(b.dataset.game)));
@@ -119,6 +118,7 @@ function openGame(id) {
   $("#game-back").focus({preventScroll:true});
   $("#game-body").scrollTop = 0;
   renderGame();
+  noteGameOpened(id);
 }
 
 function closeGame() {

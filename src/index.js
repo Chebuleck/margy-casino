@@ -6,6 +6,7 @@ import { handlePvpCreate, handlePvpList, handlePvpMine, handlePvpGet, handlePvpJ
 import { handleAdminPanel, handleAdminAction } from "./admin.js";
 import { INSTANT_GAMES } from "./instant.js";
 import { ensureSchema } from "./db.js";
+import { handleStats } from "./stats.js";
 import { clearCookie, parseCookies } from "./crypto.js";
 import { sha256Hex } from "./fair.js";
 
@@ -70,6 +71,7 @@ async function route(request, env) {
     const body = method === "POST" ? await readJson(request) : {};
 
     if (path === "/api/state" && method === "GET") return json(await handleState(env, user));
+    if (path === "/api/stats" && method === "GET") return json(await handleStats(env, user));
     if (path === "/api/admin/panel" && method === "GET") return handleAdminPanel(env, user, url);
     if (path === "/api/admin/action" && method === "POST") return handleAdminAction(env, user, body);
     if (path === "/api/demo/toggle" && method === "POST") return json(await handleDemoToggle(env, user, body));
