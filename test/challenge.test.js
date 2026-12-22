@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { createEnv, Client } from "../local/env.mjs";
-import { CHESS_PRIZE } from "../src/challenge.js";
+import { CHESS_PRIZE, serverMove } from "../src/challenge.js";
 
 const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "schema.sql");
 // Fool's mate, mirrored so the player (white) wins: the fake engine walks into it.
@@ -31,33 +31,47 @@ async function winHard(ctx, player) {
   return last.data;
 }
 
-test("the phone plays the bot on easy and medium, but never on hard", async () => {
+test("the phone plays the bot on easy only", async () => {
   const { ctx, player } = await setup();
-  const { data } = await player.post("/api/chess/new", { level: "medium" });
-  const id = data.game.id;
+  const id = (await player.post("/api/chess/new", { level: "easy" })).data.game.id;
   assert.equal((await player.post("/api/chess/bot", { id, move: "e7e5" })).status, 400);
   const mine = (await player.post("/api/chess/move", { id, move: "e2e4" })).data;
   assert.deepEqual(mine.game.legal, []);
   assert.equal((await player.post("/api/chess/move", { id, move: "d2d4" })).status, 400);
   const bot = (await player.post("/api/chess/bot", { id, move: "e7e5" })).data;
   assert.deepEqual(bot.game.moves, ["e2e4", "e7e5"]);
-  const hard = (await player.post("/api/chess/new", { level: "hard" })).data.game.id;
-  assert.equal((await player.post("/api/chess/bot", { id: hard, move: "e7e5" })).status, 400);
+  for (const level of ["medium", "hard"]) {
+    const other = (await player.post("/api/chess/new", { level })).data.game.id;
+    assert.equal((await player.post("/api/chess/bot", { id: other, move: "e7e5" })).status, 400, level);
+  }
   ctx.close();
 });
 
+test("medium asks the engine for a shallow move and sometimes plays a careless one", async () => {
+  const asked = [];
+  const env = { CHESS_FETCH: async (url, init) => { asked.push(JSON.parse(init.body).depth); return { json: async () => ({ move: "e2e4" }) }; } };
+  assert.equal(await serverMove(env, "medium", new Chess(), () => 0.9), "e2e4");
+  assert.deepEqual(asked, [2]);
+  assert.notEqual(await serverMove(env, "medium", new Chess(), () => 0), "e2e4");
+  assert.equal(asked.length, 1);
+});
+
 test("a medium win gives the badge and no prize", async () => {
-  const { ctx, player } = await setup();
-  const id = (await player.post("/api/chess/new", { level: "medium" })).data.game.id;
-  let last;
-  for (const [i, move] of WIN.entries()) {
-    last = (await player.post("/api/chess/move", { id, move })).data;
-    if (BOT[i] && last.game.status === "active") await player.post("/api/chess/bot", { id, move: BOT[i] });
+  const { ctx, player } = await setup({ CHESS_FETCH: engine() });
+  // keep the careless moves out, so the scripted engine decides every reply
+  const random = Math.random;
+  Math.random = () => 0.9;
+  try {
+    const id = (await player.post("/api/chess/new", { level: "medium" })).data.game.id;
+    let last;
+    for (const move of WIN) last = (await player.post("/api/chess/move", { id, move })).data;
+    assert.equal(last.game.status, "win");
+    assert.equal(last.badge, true);
+    assert.equal(last.prizeStatus, "");
+  } finally {
+    Math.random = random;
+    ctx.close();
   }
-  assert.equal(last.game.status, "win");
-  assert.equal(last.badge, true);
-  assert.equal(last.prizeStatus, "");
-  ctx.close();
 });
 
 test("server rejects illegal moves and keeps the game on engine failure", async () => {

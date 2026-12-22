@@ -12,20 +12,30 @@ const uci = (m) => m.from + m.to + (m.promotion || "");
 const squares = (move) => ({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
 const isLegal = (chess, move) => chess.moves({ verbose: true }).some((m) => uci(m) === move);
 
-// Easy and medium are played by Stockfish lite on the phone (public/js/challenge.js),
-// which reports the bot's move to /api/chess/bot. That is fine for training and a
-// badge, but it can be faked, so the level with the prize is played here.
+// Easy is played by Stockfish lite on the phone (public/js/challenge.js), which
+// reports the bot's move to /api/chess/bot. That can be faked, so it pays
+// nothing. Medium (badge) and hard (prize) are played here.
+export const SERVER_LEVELS = {
+  // shallow search plus some careless moves, so a person can beat it
+  medium: { depth: 2, random: 0.2 },
+  hard: { depth: 18, random: 0 },
+};
 
-// Hard: Stockfish behind chess-api.com. Never falls back to a weaker move,
-// because this level pays a prize.
-export async function hardMove(env, chess) {
+// Stockfish behind chess-api.com. Never falls back to a weaker move when the
+// service fails, because these levels give rewards.
+export async function serverMove(env, level, chess, random = Math.random) {
+  const { depth, random: careless } = SERVER_LEVELS[level];
+  if (random() < careless) {
+    const moves = chess.moves({ verbose: true });
+    return uci(moves[Math.floor(random() * moves.length)]);
+  }
   const fetcher = env.CHESS_FETCH || fetch;
   let move = "";
   try {
     const response = await fetcher(CHESS_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fen: chess.fen(), depth: 18, maxThinkingTime: 100 }),
+      body: JSON.stringify({ fen: chess.fen(), depth, maxThinkingTime: 100 }),
       signal: AbortSignal.timeout(8000),
     });
     const data = await response.json();
@@ -162,8 +172,8 @@ export async function handleChessMove(env, user, body) {
     if (chess.turn() !== "w" || !isLegal(chess, wanted)) throw new HttpError("Так ходить нельзя", 400);
     let result = play(wanted);
     let reply = "";
-    if (!result && game.level === "hard") {
-      reply = await hardMove(env, chess);
+    if (!result && SERVER_LEVELS[game.level]) {
+      reply = await serverMove(env, game.level, chess);
       result = play(reply);
     }
     return { result, reply };
@@ -173,7 +183,7 @@ export async function handleChessMove(env, user, body) {
 export async function handleChessBot(env, user, body) {
   const game = await activeGame(env, user, body.id);
   const move = String(body.move || "");
-  if (game.level === "hard") throw new HttpError("На сложном уровне ходит сервер", 400);
+  if (SERVER_LEVELS[game.level]) throw new HttpError("На этом уровне ходит сервер", 400);
   return advance(env, user, game, async (chess, play) => {
     if (chess.turn() !== "b" || !isLegal(chess, move)) throw new HttpError("Так ходить нельзя", 400);
     return { result: play(move), reply: move };

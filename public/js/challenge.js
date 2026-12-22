@@ -1,8 +1,8 @@
 // challenge.js — "Вызов" mode: the Clover mascot and chess against it.
 
 const ENGINE_URL = "/engine/stockfish-19-lite-single.js";
-// Strength of the on-phone bot. "random" is the share of moves made blindly.
-const ENGINE_LEVELS = { easy: { skill: 0, depth: 1, random: 0.35 }, medium: { skill: 4, depth: 5, random: 0 } };
+// Only the easy bot runs on the phone. "random" is the share of careless moves.
+const ENGINE_LEVELS = { easy: { skill: 0, depth: 1, random: 0.35 } };
 const LEVEL_INFO = {
   easy: ["Лёгкий", "Тренировка, без награды"],
   medium: ["Средний", "Победа даёт бейдж «Грандмастер» в рейтинге"],
@@ -177,7 +177,7 @@ function drawBoard(game) {
   $("#chess-board").innerHTML = html;
 }
 
-const botToMove = (game) => game.status === "active" && game.level !== "hard" && game.fen.split(" ")[1] === "b";
+const botToMove = (game) => game.status === "active" && game.level === "easy" && game.fen.split(" ")[1] === "b";
 
 function renderChess() {
   const data = chessUi.data;
