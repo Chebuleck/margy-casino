@@ -1,0 +1,377 @@
+// challenge.js — "Вызов" mode: the Clover mascot and chess against it.
+
+const ENGINE_URL = "/engine/stockfish-19-lite-single.js";
+// Strength of the on-phone bot. "random" is the share of moves made blindly.
+const ENGINE_LEVELS = { easy: { skill: 0, depth: 1, random: 0.35 }, medium: { skill: 4, depth: 5, random: 0 } };
+const LEVEL_INFO = {
+  easy: ["Лёгкий", "Тренировка, без награды"],
+  medium: ["Средний", "Победа даёт бейдж «Грандмастер» в рейтинге"],
+  hard: ["Сложный", "Победа даёт 100 бонусных фишек. Один раз"],
+};
+
+const chessUi = { data: null, selected: "", busy: false, engine: null, promo: null };
+
+// ---------- Mascot ----------
+
+const MOODS = {
+  calm: { brows: "", mouth: '<path d="M46 70q14 10 28 0" />' },
+  smug: { brows: '<path d="M38 40l16 5M82 34l-16 6"/>', mouth: '<path d="M46 71q18 12 30-4" />' },
+  worried: { brows: '<path d="M38 45l16-7M82 45l-16-7"/>', mouth: '<path d="M46 76q7-8 14 0t14 0" />' },
+  happy: { brows: "", mouth: '<path d="M44 68q16 22 32 0z" fill="#06301f"/>' },
+  sad: { brows: '<path d="M38 44l16-6M82 44l-16-6"/>', mouth: '<path d="M46 78q14-12 28 0" />' },
+  think: { brows: '<path d="M38 38h16M66 34l16 4"/>', mouth: '<path d="M50 73h20" />' },
+};
+
+function mascot(mood = "calm") {
+  const face = MOODS[mood] || MOODS.calm;
+  const leaf = "M60 58C40 44 20 42 22 25C23 11 42 8 50 20C53 7 70 5 74 17C89 8 103 22 93 35C110 41 107 62 91 63C104 74 94 93 79 87C80 103 60 108 57 93C48 108 29 101 32 86C16 92 5 73 20 64C5 56 12 36 28 39C36 40 48 50 60 58Z";
+  return `<svg class="mascot ${mood}" viewBox="0 0 120 124" aria-hidden="true">
+    <path d="M62 88q4 22 22 30" fill="none" stroke="#179d82" stroke-width="8" stroke-linecap="round"/>
+    <path d="${leaf}" fill="#179d82" transform="translate(2 5)"/><path d="${leaf}" fill="#72e9b5"/>
+    <g fill="#fff"><ellipse cx="47" cy="54" rx="10" ry="12"/><ellipse cx="74" cy="54" rx="10" ry="12"/></g>
+    <g class="pupils" fill="#06301f"><circle cx="49" cy="56" r="5"/><circle cx="72" cy="56" r="5"/></g>
+    <g fill="none" stroke="#06301f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${face.brows}${face.mouth}</g></svg>`;
+}
+
+function say(mood, text) {
+  $("#chess-mascot").innerHTML = mascot(mood);
+  $("#chess-say").textContent = text;
+}
+
+// ---------- Mode switch ----------
+
+function setChallengeMode(on) {
+  document.body.classList.toggle("challenge", on);
+  $("#brand-switch").setAttribute("aria-pressed", String(on));
+  $("#brand-mode").hidden = !on;
+  $("#challenge").hidden = !on;
+  if (on) {
+    setTab("games");
+    renderChallengeHome();
+    loadChess();
+  }
+}
+
+// Clover leaves fly across the screen and the mode changes behind them.
+function switchChallenge() {
+  const on = !document.body.classList.contains("challenge");
+  if (switchChallenge.busy) return;
+  buzz(30); sfx("click");
+  if (reduceMotion()) return setChallengeMode(on);
+  switchChallenge.busy = true;
+  const wipe = document.createElement("div");
+  wipe.className = "clover-wipe" + (on ? "" : " back");
+  wipe.setAttribute("aria-hidden", "true");
+  wipe.innerHTML = '<span class="wipe-disc"></span>' + Array.from({ length: 14 }, (_, i) =>
+    `<i style="--a:${i * 26}deg;--d:${i % 5 * 30}ms"><svg viewBox="0 0 256 256"><use href="#i-leaf"/></svg></i>`).join("") +
+    `<b>${mascot(on ? "smug" : "happy")}</b>`;
+  document.body.appendChild(wipe);
+  setTimeout(() => setChallengeMode(on), 520);
+  setTimeout(() => { wipe.remove(); switchChallenge.busy = false; }, 1150);
+}
+
+function renderChallengeHome() {
+  const box = $("#challenge");
+  if (!box) return;
+  const data = chessUi.data;
+  const status = !data ? "" : [
+    data.badge ? '<em class="gm-badge">Грандмастер</em>' : "",
+    data.prizeStatus === "pending" ? "<span>Приз ждёт проверки администратора</span>" : "",
+    data.prizeStatus === "paid" ? "<span>Приз получен</span>" : "",
+    data.prizeStatus === "rejected" ? "<span>Заявка на приз отклонена</span>" : "",
+  ].join("");
+  const resume = data?.game?.status === "active"
+    ? `<button type="button" class="level resume" data-resume><b>Продолжить партию</b><small>${LEVEL_INFO[data.game.level][0]} уровень, ходов: ${Math.ceil(data.game.moves.length / 2)}</small></button>` : "";
+  box.innerHTML = `
+    <div class="challenge-hero">${mascot("smug")}<div><h2>Обыграй меня</h2><p>Тут не везение, а голова. Ставок нет.</p></div></div>
+    <div class="challenge-status">${status}</div>
+    <h3>Шахматы</h3>
+    ${resume}
+    ${Object.entries(LEVEL_INFO).map(([id, [name, about]]) =>
+      `<button type="button" class="level ${id}" data-level="${id}"><b>${name}</b><small>${about}</small></button>`).join("")}
+    <p class="sheet-note">Нажми на «Clover» вверху, чтобы вернуться к обычным играм. Движок: <a href="/engine/README.txt" target="_blank" rel="noopener">Stockfish, GPL v3</a>.</p>`;
+  $$("[data-level]", box).forEach((b) => b.addEventListener("click", () => startChess(b.dataset.level)));
+  $("[data-resume]", box)?.addEventListener("click", openChess);
+}
+
+async function loadChess() {
+  try {
+    chessUi.data = await api("/api/chess");
+    renderChallengeHome();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+// ---------- On-phone engine ----------
+
+function engineMove(fen, level) {
+  const { skill, depth } = ENGINE_LEVELS[level];
+  return new Promise((resolve, reject) => {
+    const engine = (chessUi.engine ||= new Worker(ENGINE_URL));
+    const fail = () => { clearTimeout(timer); engine.terminate(); chessUi.engine = null; reject(new Error("Движок не запустился. Нажми «Ход Клевера».")); };
+    // the first start downloads the engine, so allow for a slow network
+    const timer = setTimeout(fail, 40000);
+    engine.onerror = fail;
+    engine.onmessage = (event) => {
+      const match = /^bestmove (\S+)/.exec(String(event.data));
+      if (!match) return;
+      clearTimeout(timer);
+      resolve(match[1]);
+    };
+    engine.postMessage("uci");
+    engine.postMessage("setoption name Skill Level value " + skill);
+    engine.postMessage("position fen " + fen);
+    engine.postMessage("go depth " + depth);
+  });
+}
+
+// ---------- Board ----------
+
+const PIECE_PATHS = {
+  p: "M22.5 9a6 6 0 0 1 3.6 10.8c2.6 1.2 4 3 4 5.200h-3c0 5 2.400 8.500 5.400 10.500V39H12.500v-3.500c3-2 5.400-5.500 5.400-10.500h-3c0-2.200 1.400-4 4-5.200A6 6 0 0 1 22.500 9Z",
+  r: "M11 9h5v4h4V9h5v4h4V9h5v9l-4 3v11l4 3v4H11v-4l4-3V21l-4-3Z",
+  n: "M14 39c0-9 8-10 9-17l-6 4c-4 2-8-2-5-5l8-9 1-5 4 4c8 1 12 9 11 28Z",
+  b: "M22.500 6a3 3 0 0 1 1.700 5.500c5 3.500 8 8 8 12.500 0 3-1.500 5-3.700 6.500l1.500 4 4 1V39H11v-3.500l4-1 1.500-4c-2.200-1.500-3.700-3.500-3.700-6.500 0-4.500 3-9 8-12.500A3 3 0 0 1 22.500 6Z",
+  q: "M9 14l6.500 10L17 10l5.500 13L28 10l1.500 14L36 14l-4 19 2 6H11l2-6Z",
+  k: "M20.500 4h4v4h4v4h-4v5c3-4 13-3 12 5-.5 5-5 8-6 11l2 6h-20l2-6c-1-3-5.500-6-6-11-1-8 9-9 12-5v-5h-4V8h4Z",
+};
+
+const pieceSvg = (piece) => {
+  const white = piece === piece.toUpperCase();
+  return `<svg viewBox="0 0 45 45" aria-hidden="true"><path d="${PIECE_PATHS[piece.toLowerCase()]}" fill="${white ? "#fff" : "#1d2433"}" stroke="${white ? "#1d2433" : "#e8edf7"}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+};
+
+const PIECE_NAMES = { p: "пешка", r: "ладья", n: "конь", b: "слон", q: "ферзь", k: "король" };
+
+function fenSquares(fen) {
+  const squares = {};
+  fen.split(" ")[0].split("/").forEach((row, r) => {
+    let file = 0;
+    for (const c of row) {
+      if (/\d/.test(c)) file += Number(c);
+      else squares["abcdefgh"[file++] + (8 - r)] = c;
+    }
+  });
+  return squares;
+}
+
+function drawBoard(game) {
+  const pieces = fenSquares(game.fen);
+  const last = game.moves[game.moves.length - 1] || "";
+  const targets = chessUi.selected ? game.legal.filter((m) => m.startsWith(chessUi.selected)).map((m) => m.slice(2, 4)) : [];
+  let html = "";
+  for (let rank = 8; rank >= 1; rank--) {
+    for (let file = 0; file < 8; file++) {
+      const sq = "abcdefgh"[file] + rank;
+      const piece = pieces[sq];
+      const whiteToMove = game.fen.split(" ")[1] === "w";
+      const checked = game.check && piece === (whiteToMove ? "K" : "k");
+      const classes = [(file + rank) % 2 ? "dark" : "light", sq === chessUi.selected && "selected",
+        (last.slice(0, 2) === sq || last.slice(2, 4) === sq) && "last", targets.includes(sq) && (piece ? "take" : "target"), checked && "check"]
+        .filter(Boolean).join(" ");
+      const label = sq + (piece ? ", " + (piece === piece.toUpperCase() ? "белые " : "чёрные ") + PIECE_NAMES[piece.toLowerCase()] : "");
+      html += `<button type="button" role="gridcell" class="${classes}" data-sq="${sq}" aria-label="${label}">${piece ? pieceSvg(piece) : ""}</button>`;
+    }
+  }
+  $("#chess-board").innerHTML = html;
+}
+
+const botToMove = (game) => game.status === "active" && game.level !== "hard" && game.fen.split(" ")[1] === "b";
+
+function renderChess() {
+  const data = chessUi.data;
+  const game = data?.game;
+  if (!game) return;
+  $("#chess-title").textContent = "Шахматы · " + LEVEL_INFO[game.level][0].toLowerCase();
+  drawBoard(game);
+  const actions = $("#chess-actions");
+  if (chessUi.promo) {
+    actions.innerHTML = "<span>Во что превратить?</span>" + ["q", "r", "b", "n"].map((p) =>
+      `<button type="button" class="promo" data-promo="${p}" aria-label="${PIECE_NAMES[p]}">${pieceSvg(p.toUpperCase())}</button>`).join("");
+  } else if (game.status !== "active") {
+    actions.innerHTML = `<button type="button" data-again>Новая партия</button>`;
+  } else {
+    actions.innerHTML = (botToMove(game) && !chessUi.busy ? "<button type=\"button\" data-bot>Ход Клевера</button>" : "") +
+      `<button type="button" data-resign ${chessUi.busy ? "disabled" : ""}>Сдаться</button>`;
+  }
+}
+
+function reactTo(data) {
+  const game = data.game;
+  if (game.status === "win") {
+    if (game.level === "hard" && data.prizeStatus === "pending") return say("sad", "Ты меня обыграл… 100 бонусных фишек придут после проверки.");
+    if (game.level === "medium") return say("sad", "Ладно, ты Грандмастер. Бейдж уже в рейтинге.");
+    return say("sad", "Победа твоя. Это была разминка.");
+  }
+  if (game.status === "loss") return say("happy", "Мат. Ещё разок?");
+  if (game.status === "draw") return say("think", "Ничья. Почти достал.");
+  if (game.check && game.fen.split(" ")[1] === "w") return say("smug", "Шах!");
+  if (game.check) return say("worried", "Эй, мой король!");
+  // material from Clover's point of view
+  const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+  const lead = game.fen.split(" ")[0].replace(/[^a-z]/gi, "").split("")
+    .reduce((sum, c) => sum + (c === c.toLowerCase() ? 1 : -1) * value[c.toLowerCase()], 0);
+  if (lead >= 3) return say("smug", "Кажется, у меня перевес.");
+  if (lead <= -3) return say("worried", "Так, это мне не нравится.");
+  return say("calm", "Твой ход.");
+}
+
+function showChess(data) {
+  chessUi.data = data;
+  chessUi.selected = "";
+  chessUi.promo = null;
+  renderChess();
+  renderChallengeHome();
+}
+
+async function botTurn() {
+  const game = chessUi.data?.game;
+  if (!game || chessUi.busy || !botToMove(game)) return;
+  chessUi.busy = true;
+  renderChess();
+  say("think", "Думаю…");
+  try {
+    const { random } = ENGINE_LEVELS[game.level];
+    let move = await engineMove(game.fen, game.level);
+    if (Math.random() < random) move = await randomMove(game.fen, move);
+    await pause(350);
+    const data = await api("/api/chess/bot", { id: game.id, move });
+    chessUi.busy = false;
+    showChess(data);
+    reactTo(data);
+    sfx("click");
+  } catch (error) {
+    chessUi.busy = false;
+    renderChess();
+    say("worried", error.message);
+  }
+}
+
+// A careless move for the easy level: a shallow search limited to one other piece.
+function randomMove(fen, fallback) {
+  const own = Object.entries(fenSquares(fen)).filter(([, p]) => p === p.toLowerCase()).map(([sq]) => sq);
+  const candidates = [];
+  for (const from of own) for (let r = 1; r <= 8; r++) for (const f of "abcdefgh") candidates.push(from + f + r);
+  const picked = candidates.sort(() => Math.random() - 0.5).slice(0, 200).join(" ");
+  return new Promise((resolve) => {
+    const engine = chessUi.engine;
+    if (!engine) return resolve(fallback);
+    engine.onmessage = (event) => {
+      const match = /^bestmove (\S+)/.exec(String(event.data));
+      if (match) resolve(match[1] === "(none)" ? fallback : match[1]);
+    };
+    engine.postMessage("position fen " + fen);
+    // Stockfish ignores illegal entries in searchmoves
+    engine.postMessage("go depth 1 searchmoves " + picked);
+  });
+}
+
+async function playerMove(move) {
+  const game = chessUi.data.game;
+  chessUi.busy = true;
+  chessUi.selected = "";
+  chessUi.promo = null;
+  // show the move at once; the server answer replaces the position
+  drawBoard(game);
+  const from = $(`#chess-board [data-sq="${move.slice(0, 2)}"]`);
+  const to = $(`#chess-board [data-sq="${move.slice(2, 4)}"]`);
+  to.innerHTML = from.innerHTML;
+  from.innerHTML = "";
+  say("think", game.level === "hard" ? "Думаю…" : "Хм…");
+  try {
+    const data = await api("/api/chess/move", { id: game.id, move });
+    chessUi.busy = false;
+    showChess(data);
+    reactTo(data);
+    sfx("click");
+    botTurn();
+  } catch (error) {
+    chessUi.busy = false;
+    renderChess();
+    say("worried", error.message);
+  }
+}
+
+function onSquare(sq) {
+  const game = chessUi.data?.game;
+  if (!game || chessUi.busy || game.status !== "active") return;
+  const moves = game.legal.filter((m) => m.startsWith(chessUi.selected + sq));
+  if (chessUi.selected && moves.length) {
+    if (moves.length > 1) { chessUi.promo = chessUi.selected + sq; return renderChess(); }
+    return playerMove(moves[0]);
+  }
+  chessUi.selected = game.legal.some((m) => m.startsWith(sq)) && chessUi.selected !== sq ? sq : "";
+  chessUi.promo = null;
+  renderChess();
+}
+
+function openChess() {
+  openChess.trigger = document.activeElement;
+  $("#chess").hidden = false;
+  $("#app").inert = true;
+  $("#chess-back").focus({ preventScroll: true });
+  chessUi.selected = "";
+  renderChess();
+  reactTo(chessUi.data);
+  botTurn();
+}
+
+function closeChess() {
+  $("#chess").hidden = true;
+  $("#app").inert = false;
+  openChess.trigger?.focus({ preventScroll: true });
+  renderChallengeHome();
+  // the leaderboard may have gained a badge
+  refreshStateOnly();
+}
+
+async function startChess(level) {
+  const game = chessUi.data?.game;
+  if (game?.status === "active" && game.moves.length && !confirm("Текущая партия будет потеряна. Начать новую?")) return;
+  try {
+    showChess(await api("/api/chess/new", { level }));
+    openChess();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+// ---------- Admin: prize requests ----------
+
+async function loadChessPrizes() {
+  const box = $("#admin-chess");
+  if (!box) return;
+  try {
+    const data = await api("/api/admin/chess");
+    const pending = data.requests.filter((r) => r.status === "pending");
+    box.innerHTML = pending.length ? `<h3 class="section-title">Призы за шахматы</h3>` + pending.map((r) => `
+      <div class="li-item chess-request"><div><b>${escapeHtml(r.name)}</b><small>Победа на сложном, ${data.prize} бонусных фишек</small>
+        <details><summary>Ходы партии (${r.moves.length})</summary><code>${escapeHtml(r.moves.join(" "))}</code></details></div>
+        <div class="row"><button type="button" data-prize="${escapeAttr(r.userId)}" data-ok="1">Выдать</button><button type="button" data-prize="${escapeAttr(r.userId)}">Отклонить</button></div></div>`).join("") : "";
+    $$("[data-prize]", box).forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      try { await api("/api/admin/chess", { userId: b.dataset.prize, approve: b.dataset.ok === "1" }); toast("Готово"); }
+      catch (error) { toast(error.message); }
+      loadChessPrizes();
+    }));
+  } catch {}
+}
+
+$("#brand-switch").addEventListener("click", switchChallenge);
+$("#chess-back").addEventListener("click", closeChess);
+$("#chess-board").addEventListener("click", (event) => {
+  const square = event.target.closest("[data-sq]");
+  if (square) onSquare(square.dataset.sq);
+});
+$("#chess-actions").addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.promo) return playerMove(chessUi.promo + button.dataset.promo);
+  if ("bot" in button.dataset) return botTurn();
+  if ("again" in button.dataset) return startChess(chessUi.data.game.level);
+  if ("resign" in button.dataset && confirm("Сдаться?")) {
+    try { showChess(await api("/api/chess/resign", {})); reactTo(chessUi.data); }
+    catch (error) { toast(error.message); }
+  }
+});

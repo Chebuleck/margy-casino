@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "dev": "wrangler dev --local",
     "deploy": "wrangler deploy",
@@ -18,5 +20,8 @@
   },
   "devDependencies": {
     "wrangler": "^4.173.1"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0"
   }
 }
