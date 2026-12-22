@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css?v=aa358b93">
-<link rel="stylesheet" href="/clover.css?v=5ea0a6de">
+<link rel="stylesheet" href="/clover.css?v=14af8722">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -31,6 +31,9 @@
 <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 19.5c.6-3 2.9-4.7 5.5-4.7s4.9 1.7 5.5 4.7M16 5.2a3.2 3.2 0 0 1 0 5.9M17.8 14.9c1.9.6 3.2 2.1 3.7 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
 <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="9" r="1.4" fill="currentColor"/><circle cx="12.5" cy="7.5" r="1.4" fill="currentColor"/><circle cx="15.5" cy="10.5" r="1.4" fill="currentColor"/><path d="M12 20.5c1.5 0 2-1 2-2s1-1.8 2.4-1.8H17a3.5 3.5 0 0 0 .4-7C16 6.5 12.8 4 9 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill="var(--star-fill,none)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.8" r="1.1" fill="currentColor"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 19V11M12 19V5M19 19v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -110,8 +113,10 @@
       <div class="pause-banner" id="pause-banner" hidden></div>
       <div class="games-head">
         <h2 class="section-title">Игры</h2>
-        <md-outlined-button class="btn btn-outline btn-sm" id="open-history"><svg slot="icon"><use href="#i-history"/></svg>История</md-outlined-button>
+        <div class="games-actions"><md-outlined-button class="btn btn-outline btn-sm" id="open-stats"><svg slot="icon"><use href="#i-chart"/></svg>Неделя</md-outlined-button>
+          <md-outlined-button class="btn btn-outline btn-sm" id="open-history"><svg slot="icon"><use href="#i-history"/></svg>История</md-outlined-button></div>
       </div>
+      <div id="quick-row" hidden><h3 class="quick-title"></h3><div class="quick-list"></div></div>
       <div id="catalog-filters" role="group" aria-label="Тип игры"><button type="button" aria-pressed="true" data-filter="all">Все</button><button type="button" aria-pressed="false" data-filter="cards">Карты</button><button type="button" aria-pressed="false" data-filter="table">Столы</button><button type="button" aria-pressed="false" data-filter="arcade">Аркады</button></div>
       <div class="game-grid" id="game-grid"></div>
 
@@ -370,6 +375,10 @@
     <span class="demo-badge" id="game-demo-badge" hidden>ДЕМО</span>
     <div class="game-balance"><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
   </header>
+  <div class="game-tools">
+    <button type="button" id="game-rules"><svg aria-hidden="true"><use href="#i-help"/></svg>Как играть</button>
+    <button type="button" id="game-fav" aria-pressed="false"><svg aria-hidden="true"><use href="#i-star"/></svg><span>В избранное</span></button>
+  </div>
   <div id="game-body" class="game-body"></div>
 </section>
 
@@ -396,7 +405,7 @@
 
 <script src="/md.js?v=ba9f1052"></script>
 <script src="/js/core.js?v=b429081e"></script>
-<script src="/js/games.js?v=ef27968b"></script>
+<script src="/js/games.js?v=2ff81c26"></script>
 <script src="/js/games-dice.js?v=3961398c"></script>
 <script src="/js/games-crash.js?v=218c0722"></script>
 <script src="/js/games-mines.js?v=de48909f"></script>
@@ -405,6 +414,7 @@
 <script src="/js/games-modern.js?v=8fd10f94"></script>
 <script src="/js/games-roulette.js?v=abcbc223"></script>
 <script src="/js/wallet.js?v=fed7ed8f"></script>
+<script src="/js/lobby.js?v=da3a92d8"></script>
 <script src="/js/social.js?v=d3ae7c41"></script>
 <script src="/js/profile.js?v=7f049ee4"></script>
 <script src="/js/admin.js?v=1c909384"></script>
