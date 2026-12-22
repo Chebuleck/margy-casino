@@ -222,3 +222,7 @@ CREATE INDEX IF NOT EXISTS idx_pvp_queue ON pvp_queue(game, bet, created_at);
 
 CREATE INDEX IF NOT EXISTS withdrawals_user_created ON withdrawals(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_pvp_joiner ON pvp_matches(joiner_id, status);
+
+-- Challenge mode: chess against the mascot
+CREATE TABLE IF NOT EXISTS chess_games (user_id TEXT PRIMARY KEY, id TEXT NOT NULL, level TEXT NOT NULL, fen TEXT NOT NULL, positions_json TEXT NOT NULL DEFAULT '[]', moves_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS chess_rewards (user_id TEXT PRIMARY KEY, badge_at INTEGER NOT NULL DEFAULT 0, prize_status TEXT NOT NULL DEFAULT '', prize_at INTEGER NOT NULL DEFAULT 0, prize_game TEXT NOT NULL DEFAULT '[]');

@@ -17,6 +17,7 @@ async function loadAdmin() {
     const data = await api("/api/admin/panel" + (params.toString() ? `?${params}` : ""));
     if (request !== adminRequest) return;
     renderAdmin(data.admin);
+    if (typeof loadChessPrizes === "function") loadChessPrizes();
     const upd = $("#admin-updated");
     if (upd) upd.textContent = `Обновлено ${new Date().toLocaleTimeString("ru-RU")}`;
   } catch (error) {

@@ -7,6 +7,7 @@ import { handleAdminPanel, handleAdminAction } from "./admin.js";
 import { INSTANT_GAMES } from "./instant.js";
 import { ensureSchema } from "./db.js";
 import { handleStats } from "./stats.js";
+import { handleChessState, handleChessNew, handleChessMove, handleChessBot, handleChessResign, handleChessPrizes, handleChessDecide } from "./challenge.js";
 import { clearCookie, parseCookies } from "./crypto.js";
 import { sha256Hex } from "./fair.js";
 
@@ -72,6 +73,13 @@ async function route(request, env) {
 
     if (path === "/api/state" && method === "GET") return json(await handleState(env, user));
     if (path === "/api/stats" && method === "GET") return json(await handleStats(env, user));
+    if (path === "/api/chess" && method === "GET") return json(await handleChessState(env, user));
+    if (path === "/api/chess/new" && method === "POST") return json(await handleChessNew(env, user, body));
+    if (path === "/api/chess/move" && method === "POST") return json(await handleChessMove(env, user, body));
+    if (path === "/api/chess/bot" && method === "POST") return json(await handleChessBot(env, user, body));
+    if (path === "/api/chess/resign" && method === "POST") return json(await handleChessResign(env, user));
+    if (path === "/api/admin/chess" && method === "GET") return json(await handleChessPrizes(env, user));
+    if (path === "/api/admin/chess" && method === "POST") return json(await handleChessDecide(env, user, body));
     if (path === "/api/admin/panel" && method === "GET") return handleAdminPanel(env, user, url);
     if (path === "/api/admin/action" && method === "POST") return handleAdminAction(env, user, body);
     if (path === "/api/demo/toggle" && method === "POST") return json(await handleDemoToggle(env, user, body));
@@ -166,7 +174,7 @@ export default {
     if ((response.headers.get("Content-Type") || "").includes("text/html") && !response.headers.has("Content-Security-Policy")) {
       headers.set(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
+        "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; font-src 'self' https: data:; connect-src 'self' https://id.narez.xyz; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://id.narez.xyz"
       );
     }
     return new Response(response.body, { status: response.status, headers });
