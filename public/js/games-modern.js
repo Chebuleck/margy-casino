@@ -14,77 +14,191 @@ function tierColor(m) {
 
 function optionButtons(game, options) {
   return `<div class="mg-options">${options.map(([value, label, hint]) =>
-    `<button type="button" data-pick="${escapeAttr(String(value))}" aria-pressed="${String(modern.pick[game]) === String(value)}">${escapeHtml(label)}${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</button>`
+    `<button type="button" data-pick="${escapeAttr(String(value))}" aria-pressed="${String(modern.pick[game]) === String(value)}">${game === "cases" ? chestArt(value) : ""}${escapeHtml(label)}${hint ? `<small>${escapeHtml(hint)}</small>` : ""}</button>`
   ).join("")}</div>`;
 }
 
-function caseItem(m) {
-  return `<div class="case-item" style="--tier:${tierColor(m)}">${mult(m)}</div>`;
+// ---- Artwork (all inline SVG, so it scales and needs no downloads) ----
+
+const CASE_STEP = 100; // item width + gap, keep in sync with .case-item / .case-strip
+const CASE_WIN = 30; // position of the real drop in the strip
+const caseCenter = (i) => `translateX(${-(i * CASE_STEP + CASE_STEP / 2 - 4)}px)`;
+
+function lootArt(m) {
+  const c = tierColor(m);
+  const shape = m >= 10
+    ? `<path d="M8 40L4 14l13 11 7-17 7 17 13-11-4 26z" fill="${c}"/><rect x="8" y="41" width="32" height="4" rx="2" fill="${c}"/>`
+    : m >= 4
+      ? `<path d="M24 3l6 14 15 1-12 10 4 15-13-8-13 8 4-15L3 18l15-1z" fill="${c}"/>`
+      : m >= 1.5
+        ? `<path d="M13 8h22l9 12-20 24L4 20z" fill="${c}"/><path d="M4 20h40L24 44zM13 8l5 12 6-12 6 12 5-12" fill="none" stroke="#fff" stroke-opacity=".45"/>`
+        : m >= 1
+          ? `<g fill="${c}"><circle cx="17" cy="17" r="10"/><circle cx="31" cy="17" r="10"/><circle cx="17" cy="31" r="10"/><circle cx="31" cy="31" r="10"/></g>`
+          : `<circle cx="24" cy="24" r="17" fill="${c}"/><circle cx="24" cy="24" r="11" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="3"/>`;
+  return `<svg viewBox="0 0 48 48" aria-hidden="true">${shape}<ellipse cx="17" cy="14" rx="6" ry="3" fill="#fff" opacity=".35" transform="rotate(-30 17 14)"/></svg>`;
 }
 
-function wheelSvg(sectors) {
+function caseItem(m) {
+  return `<div class="case-item" style="--tier:${tierColor(m)}">${lootArt(m)}<b>${mult(m)}</b></div>`;
+}
+
+// Strip around the winning drop. Fillers only decorate, they never decide anything.
+function caseStrip(drops, winner, random) {
+  const total = drops.reduce((a, d) => a + d[1], 0);
+  return Array.from({ length: CASE_WIN + 6 }, (_, i) => {
+    if (i === CASE_WIN && winner != null) return caseItem(drops[winner][0]);
+    if (!random) return caseItem(drops[(i * 5 + 2) % drops.length][0]);
+    let left = Math.random() * total;
+    return caseItem(drops.find((d) => (left -= d[1]) < 0)?.[0] ?? drops[0][0]);
+  }).join("");
+}
+
+function chestArt(id) {
+  const [wood, band] = { wood: ["#a8693a", "#5b3a22"], steel: ["#9fb0bd", "#4d5d6b"], gold: ["#f4bd3d", "#9a6410"] }[id] || ["#888", "#444"];
+  return `<svg class="chest" viewBox="0 0 48 40" aria-hidden="true"><path d="M5 17C5 8 12 4 24 4s19 4 19 13z" fill="${wood}"/><rect x="5" y="18" width="38" height="18" rx="3" fill="${wood}"/><path d="M5 17h38v4H5zM11 6h4v30h-4zM33 6h4v30h-4z" fill="${band}"/><rect x="20" y="15" width="8" height="10" rx="2" fill="#ffe08a"/></svg>`;
+}
+
+const BLOCK_COLORS = {
+  dirt: ["#8a5a38", "#73482c", "#9d6a44"], stone: ["#7d858d", "#6a7178", "#939ba3"],
+  coal: ["#6f767d", "#5d6369", "#23262a"], iron: ["#7d858d", "#6a7178", "#e0ad8a"],
+  gold: ["#7d858d", "#6a7178", "#ffd23f"], diamond: ["#6d7880", "#59636b", "#4df3e6"],
+  unknown: ["#4a5660", "#3d474f", "#58656f"],
+};
+
+// 8×8 pixel texture with a fixed pattern per block type.
+function blockArt(id) {
+  const [base, dark, accent] = BLOCK_COLORS[id];
+  const ores = [9, 10, 18, 29, 30, 38, 41, 49, 50, 53, 45, 13];
+  const ore = id !== "dirt" && id !== "stone" && id !== "unknown";
+  let pixels = `<rect width="8" height="8" fill="${base}"/>`;
+  for (let i = 0; i < 64; i++) {
+    const n = (i * 37 + id.length * 11) % 17;
+    const color = ore && ores.includes(i) ? accent : n < 4 ? dark : n > 14 ? (ore ? base : accent) : null;
+    if (color) pixels += `<rect x="${i % 8}" y="${Math.floor(i / 8)}" width="1" height="1" fill="${color}"/>`;
+  }
+  return `<svg viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">${pixels}</svg>`;
+}
+
+function mineCell(block) {
+  if (!block) return `<div class="mine-block">${blockArt("unknown")}<b>?</b></div>`;
+  return `<div class="mine-block open ${block.id}${block.mult >= 1 ? " rare" : ""}">${blockArt(block.id)}<b>${block.mult ? mult(block.mult) : "—"}</b><small>${block.name}</small></div>`;
+}
+
+const PICKAXE_ART = `<svg class="pickaxe-tool" viewBox="0 0 64 64" aria-hidden="true"><path d="M29 24l7 1-4 37h-7z" fill="#9b6a3c"/><path d="M4 30C10 12 24 5 34 6s22 8 26 24c-9-9-18-12-27-12S13 21 4 30z" fill="#57e3da" stroke="#0d5f62" stroke-width="2"/></svg>`;
+
+const pegX = (row, i) => 110 - row * 9.5 + i * 19;
+const binX = (bin, rows) => pegX(rows, bin);
+
+function plinkoSvg(rows, bin) {
+  let pegs = "";
+  for (let row = 0; row < rows; row++) {
+    for (let i = 0; i <= row; i++) {
+      pegs += `<circle class="peg" data-peg="${row}-${i}" cx="${pegX(row, i)}" cy="${24 + row * 18}" r="3.2"/>`;
+    }
+  }
+  const [x, y] = bin == null ? [110, 8] : [binX(bin, rows), 204];
+  return `<svg class="plinko-board" viewBox="0 0 220 216" aria-hidden="true">
+    <defs><radialGradient id="ball" cx=".35" cy=".3"><stop offset="0" stop-color="#fff6cf"/><stop offset=".5" stop-color="#ffc53d"/><stop offset="1" stop-color="#e2661f"/></radialGradient></defs>
+    ${pegs}<circle class="plinko-ball" cx="${x}" cy="${y}" r="7" fill="url(#ball)"/></svg>`;
+}
+
+const heat = (m) => (m >= 10 ? "#ff3d6e" : m >= 4 ? "#ff6b3d" : m >= 1.5 ? "#ff9f2e" : m >= 1 ? "#ffc53d" : "#8f7cff");
+
+const wheelAngle = (index, sectors) => 1800 - (index + 0.5) * (360 / sectors);
+
+function wheelSvg(sectors, index) {
   const step = 360 / sectors.length;
   const point = (angle, r) => {
     const a = (angle - 90) * Math.PI / 180;
-    return `${(100 + r * Math.cos(a)).toFixed(2)} ${(100 + r * Math.sin(a)).toFixed(2)}`;
+    return `${(110 + r * Math.cos(a)).toFixed(2)} ${(110 + r * Math.sin(a)).toFixed(2)}`;
   };
-  return `<svg viewBox="0 0 200 200" aria-hidden="true"><g class="wheel-turn" style="transform-origin:100px 100px">${sectors.map((m, i) =>
-    `<path d="M100 100L${point(i * step, 98)}A98 98 0 0 1 ${point((i + 1) * step, 98)}Z" fill="${m ? tierColor(m) : "#26323a"}" stroke="#0e1b18"/>` +
-    `<text transform="rotate(${(i + 0.5) * step} 100 100)" x="100" y="17" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">${m}</text>`
-  ).join("")}<circle cx="100" cy="100" r="26" fill="#0e1b18"/></g></svg>`;
+  const rotate = index == null ? 0 : wheelAngle(index, sectors.length);
+  const sector = (m, i) =>
+    `<path class="sector${i === index ? " hit" : ""}" d="M110 110L${point(i * step, 94)}A94 94 0 0 1 ${point((i + 1) * step, 94)}Z" fill="${m ? tierColor(m) : i % 2 ? "#232a4a" : "#2c3459"}" stroke="#fff" stroke-opacity=".18"/>` +
+    `<text transform="rotate(${(i + 0.5) * step} 110 110)" x="110" y="30" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${m}</text>`;
+  const lamps = Array.from({ length: 24 }, (_, i) => {
+    const [x, y] = point(i * 15, 101.5).split(" ");
+    return `<circle class="lamp${i % 2 ? " odd" : ""}" cx="${x}" cy="${y}" r="2.6"/>`;
+  }).join("");
+  return `<svg viewBox="0 0 220 220" aria-hidden="true">
+    <defs><linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe59a"/><stop offset=".5" stop-color="#c98a1c"/><stop offset="1" stop-color="#ffd465"/></linearGradient>
+    <radialGradient id="shade"><stop offset=".3" stop-color="#000" stop-opacity=".35"/><stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></radialGradient></defs>
+    <circle cx="110" cy="110" r="108" fill="url(#rim)"/><circle cx="110" cy="110" r="96" fill="#14182e"/>
+    <g class="wheel-turn" style="transform-origin:110px 110px;transform:rotate(${rotate}deg)">${sectors.map(sector).join("")}</g>
+    <circle cx="110" cy="110" r="94" fill="url(#shade)" pointer-events="none"/>${lamps}
+    <circle cx="110" cy="110" r="27" fill="url(#rim)"/><circle cx="110" cy="110" r="21" fill="#14182e"/>
+    <g fill="#72e9b5"><circle cx="104" cy="104" r="6"/><circle cx="116" cy="104" r="6"/><circle cx="104" cy="116" r="6"/><circle cx="116" cy="116" r="6"/></g></svg>`;
 }
 
-function plinkoSvg(rows) {
-  let pegs = "";
-  for (let row = 0; row < rows; row++) {
-    for (let i = 0; i <= row; i++) pegs += `<circle cx="${110 - row * 10 + i * 20}" cy="${20 + row * 18}" r="2.5" fill="#8fa3ad"/>`;
-  }
-  return `<svg class="plinko-board" viewBox="0 0 220 210" aria-hidden="true">${pegs}<circle class="plinko-ball" cx="110" cy="6" r="6" fill="#ffc053"/></svg>`;
+function mgCard(card, extra = "") {
+  const red = card && (card.suit === "♥" || card.suit === "♦");
+  const face = card
+    ? `<span class="mg-face${red ? " red" : ""}"><em>${escapeHtml(card.rank)}<br>${card.suit}</em><i>${card.suit}</i><em>${escapeHtml(card.rank)}<br>${card.suit}</em></span>`
+    : '<span class="mg-face"></span>';
+  return `<div class="mg-flip${card ? " open" : ""} ${extra}"><div>${'<span class="mg-back">♣</span>'}${face}</div></div>`;
 }
+
+const RING = 2 * Math.PI * 92;
 
 // Stage markup: idle when result is null, finished state otherwise.
 const modernStage = {
   upgrade(t, result) {
     const target = result?.target ?? modern.pick.upgrade;
     const chance = t.rtp / target;
-    const deg = chance * 360;
-    return `<div class="ring-box"><div class="ring-face" style="background:conic-gradient(#2ecc71 ${deg}deg,#26323a ${deg}deg)"></div>
-      <div class="ring-hole"><b>${(chance * 100).toFixed(1)}%</b><small>${fmt(modern.bet)} → ${fmt(Math.floor(modern.bet * target))}</small></div>
+    const ticks = Array.from({ length: 60 }, (_, i) => `<line x1="110" y1="2" x2="110" y2="${i % 5 ? 6 : 9}" transform="rotate(${i * 6} 110 110)"/>`).join("");
+    return `<div class="ring-box"><svg viewBox="0 0 220 220" aria-hidden="true">
+        <defs><linearGradient id="zone" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b6ff6e"/><stop offset="1" stop-color="#12d6a0"/></linearGradient></defs>
+        <g class="ring-ticks">${ticks}</g><circle class="ring-track" cx="110" cy="110" r="92"/>
+        <circle class="ring-zone" cx="110" cy="110" r="92" stroke-dasharray="${(chance * RING).toFixed(1)} ${RING.toFixed(1)}" transform="rotate(-90 110 110)"/></svg>
+      <div class="ring-hole"><b>${(chance * 100).toFixed(1)}%</b><small>${fmt(modern.bet)} → <strong>${fmt(Math.floor(modern.bet * target))}</strong></small></div>
       <div class="ring-arm" style="transform:rotate(${result ? result.point * 360 : 0}deg)"></div></div>`;
   },
   cases(t, result) {
     const drops = t[result?.case ?? modern.pick.cases].drops;
-    const shown = result ? [drops[result.index][0]] : drops.map((d) => d[0]);
-    return `<div class="case-window"><div class="case-strip" style="justify-content:center;width:100%">${shown.slice(0, 4).map(caseItem).join("")}</div></div>`;
+    return `<div class="case-window${result ? " done" : ""}"><div class="case-strip" style="transform:${caseCenter(result ? CASE_WIN : 3)}">${caseStrip(drops, result?.index ?? null, false)}</div></div>`;
   },
   pickaxe(t, result) {
-    return `<div class="mine-shaft">${Array.from({ length: t.strikes }, (_, i) => {
-      const block = result ? t.blocks[result.mined[i]] : null;
-      return block
-        ? `<div class="mine-block ${block.id}"><span>${block.name}</span><span>${block.mult ? mult(block.mult) : "—"}</span></div>`
-        : `<div class="mine-block"><span>Блок ${i + 1}</span><span>?</span></div>`;
-    }).join("")}</div>`;
+    const mined = result ? result.mined.map((i) => t.blocks[i]) : Array(t.strikes).fill(null);
+    const total = result ? mined.reduce((sum, b) => sum + Math.round(b.mult * 100), 0) / 100 : 0;
+    return `<div class="mine-total">Добыча <b>${mult(total)}</b></div><div class="mine-shaft">${mined.map(mineCell).join("")}${PICKAXE_ART}</div>`;
   },
   plinko(t, result) {
-    return `${plinkoSvg(t.rows)}<div class="plinko-bins">${t.bins.map((m, i) => `<span class="${result?.bin === i ? "on" : ""}">${m}</span>`).join("")}</div>`;
+    return `${plinkoSvg(t.rows, result?.bin)}<div class="plinko-bins">${t.bins.map((m, i) => `<span style="--heat:${heat(m)}" class="${result?.bin === i ? "on" : ""}">${m}</span>`).join("")}</div>`;
   },
-  wheel(t) {
-    return `<div class="wheel-box">${wheelSvg(t.sectors)}<div class="wheel-pin"></div></div>`;
+  wheel(t, result) {
+    return `<div class="wheel-box">${wheelSvg(t.sectors, result?.index)}<div class="wheel-pin"></div></div>`;
   },
   suit(t, result) {
-    return `<div class="mg-cards">${result ? bjCardHtml(result.card) : '<span class="bj-card back"></span>'}</div>`;
+    return `<div class="suit-orbit" aria-hidden="true"><span>♠</span><span>♥</span><span>♣</span><span>♦</span></div><div class="mg-cards">${mgCard(result?.card, "big")}</div>`;
   },
   duel(t, result) {
-    const side = (key, label) => `<figure>${result ? bjCardHtml(result[key]) : '<span class="bj-card back"></span>'}<figcaption>${label}</figcaption></figure>`;
-    return `<div class="mg-cards">${side("left", "Левая")}${side("right", "Правая")}</div>`;
+    const side = (key, label) => {
+      const state = !result ? "" : result.winner === key ? "winner" : result.winner === "tie" ? "" : "loser";
+      return `<figure class="${key} ${state}">${mgCard(result?.[key])}<figcaption>${label}</figcaption></figure>`;
+    };
+    return `<div class="mg-cards">${side("left", "Левая")}<span class="vs">${result?.winner === "tie" ? "=" : "VS"}</span>${side("right", "Правая")}</div>`;
   },
 };
+
+// Win/lose colouring of the stage, plus a burst of confetti for a profit.
+function decorateStage(stage, multiplier) {
+  if (!stage) return;
+  stage.dataset.state = multiplier > 1 ? "win" : multiplier === 1 ? "even" : "lose";
+  if (multiplier <= 1 || reduceMotion()) return;
+  const colors = ["#ffd465", "#72e9b5", "#ff6fb1", "#5fb2ff", "#b16bff"];
+  const count = multiplier >= 4 ? 46 : 22;
+  stage.insertAdjacentHTML("beforeend", `<div class="confetti" aria-hidden="true">${Array.from({ length: count }, (_, i) => {
+    const angle = Math.random() * Math.PI * 2;
+    const reach = 60 + Math.random() * 130;
+    return `<i style="--dx:${(Math.cos(angle) * reach).toFixed(0)}px;--dy:${(Math.sin(angle) * reach).toFixed(0)}px;--c:${colors[i % colors.length]};--d:${(Math.random() * 120).toFixed(0)}ms"></i>`;
+  }).join("")}</div>`);
+}
 
 const modernControls = {
   upgrade: (t) => optionButtons("upgrade", t.targets.map((m) => [m, mult(m), (t.rtp / m * 100).toFixed(1) + "%"])),
   cases: (t) => optionButtons("cases", Object.entries(t).map(([id, c]) => [id, c.name, "до " + mult(Math.max(...c.drops.map((d) => d[0])))])) +
     `<div class="mg-odds">${t[modern.pick.cases].drops.map(([m, w]) => `<span style="border-color:${tierColor(m)}">${mult(m)} · ${w / 10}%</span>`).join("")}</div>`,
-  pickaxe: (t) => `<div class="mg-odds">${t.blocks.map((b) => `<span>${b.name} ${mult(b.mult)} · ${b.weight / 10}%</span>`).join("")}</div>`,
+  pickaxe: (t) => `<div class="mg-odds">${t.blocks.map((b) => `<span class="with-art">${blockArt(b.id)}${b.name} ${mult(b.mult)} · ${b.weight / 10}%</span>`).join("")}</div>`,
   plinko: () => "",
   wheel: () => "",
   suit: (t) => optionButtons("suit", [["red", "Красная", mult(t.color)], ["black", "Чёрная", mult(t.color)],
@@ -106,9 +220,9 @@ function renderModern() {
   const last = modern.last[game];
   const action = { cases: "Открыть кейс", pickaxe: "Копать", plinko: "Бросить шарик", suit: "Открыть карту", duel: "Раздать" }[game] || "Крутить";
   body.innerHTML = `
-    <div class="mg-stage">${modernStage[game](table, last?.result ?? null)}</div>
+    <div class="mg-stage" data-game="${game}">${modernStage[game](table, last?.result ?? null)}</div>
     <div id="mg-banner">${last ? modernBanner(last) : ""}</div>
-    <div class="panel mt14">
+    <div class="panel mt14 mg-panel" data-game="${game}">
       ${modernControls[game](table)}
       <div class="field mt14"><span>Ставка</span></div>
       ${betRow("mg-bet", modern.bet, cfg.minBet, cfg.maxBet)}
@@ -117,7 +231,7 @@ function renderModern() {
     </div>`;
   wireBetRow(body, "mg-bet", (v) => {
     modern.bet = v;
-    if (game === "upgrade" && !modern.busy) { delete modern.last[game]; $(".mg-stage", body).innerHTML = modernStage.upgrade(table, null); $("#mg-banner", body).innerHTML = ""; }
+    if (game === "upgrade" && !modern.busy) { delete modern.last[game]; delete $(".mg-stage", body).dataset.state; $(".mg-stage", body).innerHTML = modernStage.upgrade(table, null); $("#mg-banner", body).innerHTML = ""; }
   });
   $$("[data-pick]", body).forEach((b) => b.addEventListener("click", () => {
     if (modern.busy) return;
@@ -136,58 +250,106 @@ async function spinTo(element, keyframes, ms) {
   await pause(ms);
 }
 
+// A ball hop between two pegs: falls under "gravity" with a small bounce up.
+function hop(ball, from, to, ms) {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const frame = (now) => {
+      const p = Math.min(1, (now - start) / ms);
+      ball.setAttribute("cx", from[0] + (to[0] - from[0]) * p);
+      ball.setAttribute("cy", from[1] + (to[1] - from[1]) * p * p - Math.sin(p * Math.PI) * 7);
+      if (p < 1 && ball.isConnected) requestAnimationFrame(frame);
+      else resolve();
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+async function flipCard(flip, card) {
+  if (!flip) return;
+  flip.outerHTML = mgCard(card, "pending " + [...flip.classList].filter((c) => c === "big").join(""));
+}
+
 const modernAnimate = {
   async upgrade(stage, t, result) {
     stage.innerHTML = modernStage.upgrade(t, { ...result, point: 0 });
-    await spinTo($(".ring-arm", stage), [{ transform: "rotate(0deg)" }, { transform: `rotate(${1440 + result.point * 360}deg)` }], 3200);
+    stage.classList.add("live");
+    await spinTo($(".ring-arm", stage), [{ transform: "rotate(0deg)" }, { transform: `rotate(${1440 + result.point * 360}deg)` }], 3400);
+    $(".ring-arm", stage).style.transform = `rotate(${result.point * 360}deg)`;
+    $(".ring-arm", stage).getAnimations?.().forEach((a) => a.cancel());
   },
   async cases(stage, t, result) {
-    const drops = t[result.case].drops;
-    const weights = drops.map((d) => d[1]);
-    const total = weights.reduce((a, b) => a + b, 0);
-    // Filler items follow the real drop odds; only the look, not the result.
-    const filler = () => {
-      let left = Math.random() * total;
-      return drops.find((d) => (left -= d[1]) < 0)?.[0] ?? drops[0][0];
-    };
-    const items = Array.from({ length: 36 }, (_, i) => (i === 30 ? drops[result.index][0] : filler()));
-    stage.innerHTML = `<div class="case-window"><div class="case-strip">${items.map(caseItem).join("")}</div></div>`;
-    const offset = 30 * 92 + 42 - $(".case-window", stage).clientWidth / 2;
-    await spinTo($(".case-strip", stage), [{ transform: "translateX(0)" }, { transform: `translateX(${-offset}px)` }], 4000);
+    stage.innerHTML = `<div class="case-window"><div class="case-strip">${caseStrip(t[result.case].drops, result.index, true)}</div></div>`;
+    const strip = $(".case-strip", stage);
+    // stop slightly off-centre, then settle on the item
+    const jitter = Math.round(Math.random() * 60) - 30;
+    await spinTo(strip, [{ transform: caseCenter(2) }, { transform: `${caseCenter(CASE_WIN)} translateX(${jitter}px)` }], 4200);
+    await spinTo(strip, [{ transform: `${caseCenter(CASE_WIN)} translateX(${jitter}px)` }, { transform: caseCenter(CASE_WIN) }], 300);
+    $(".case-window", stage).classList.add("done");
   },
   async pickaxe(stage, t, result) {
     stage.innerHTML = modernStage.pickaxe(t, null);
-    const cells = $$(".mine-block", stage);
+    const shaft = $(".mine-shaft", stage);
+    const tool = $(".pickaxe-tool", stage);
+    let total = 0;
     for (const [i, index] of result.mined.entries()) {
-      await pause(420);
+      const cell = $$(".mine-block", stage)[i];
+      tool.style.opacity = 1;
+      tool.style.left = `${cell.offsetLeft + cell.offsetWidth - 34}px`;
+      tool.style.top = `${cell.offsetTop - 18}px`;
+      tool.animate?.([{ transform: "rotate(35deg)" }, { transform: "rotate(-55deg)" }], { duration: 260, easing: "ease-in" });
+      await pause(260);
       const block = t.blocks[index];
-      cells[i].className = `mine-block hit ${block.id}`;
-      cells[i].innerHTML = `<span>${block.name}</span><span>${block.mult ? mult(block.mult) : "—"}</span>`;
-      sfx("click"); buzz(20);
+      cell.outerHTML = mineCell(block);
+      $$(".mine-block", shaft)[i].classList.add("hit");
+      total += Math.round(block.mult * 100);
+      $(".mine-total b", stage).textContent = mult(total / 100);
+      sfx("click"); buzz(block.mult >= 1 ? 60 : 20);
+      await pause(220);
     }
-    await pause(300);
+    tool.style.opacity = 0;
+    await pause(250);
   },
   async plinko(stage, t, result) {
     stage.innerHTML = modernStage.plinko(t, null);
     const ball = $(".plinko-ball", stage);
-    let x = 110;
+    let index = 0;
+    let at = [110, 8];
     for (const [row, step] of result.path.entries()) {
-      ball.setAttribute("cx", x);
-      ball.setAttribute("cy", 12 + row * 18);
-      await pause(180);
-      x += step ? 10 : -10;
+      const next = [pegX(row, index), 24 + row * 18 - 9];
+      await hop(ball, at, next, 190);
+      $(`[data-peg="${row}-${index}"]`, stage)?.classList.add("lit");
+      sfx("click");
+      at = next;
+      index += step;
     }
-    ball.setAttribute("cx", x);
-    ball.setAttribute("cy", 196);
+    await hop(ball, at, [binX(result.bin, t.rows), 204], 260);
+    $$(".plinko-bins span", stage)[result.bin]?.classList.add("on");
     await pause(250);
   },
   async wheel(stage, t, result) {
-    stage.innerHTML = modernStage.wheel(t);
-    const angle = 1800 - (result.index + 0.5) * (360 / t.sectors.length);
-    await spinTo($(".wheel-turn", stage), [{ transform: "rotate(0deg)" }, { transform: `rotate(${angle}deg)` }], 3600);
+    stage.innerHTML = modernStage.wheel(t, null);
+    stage.classList.add("live");
+    const angle = wheelAngle(result.index, t.sectors.length);
+    await spinTo($(".wheel-turn", stage), [{ transform: "rotate(0deg)" }, { transform: `rotate(${angle}deg)` }], 4000);
+    $$(".sector", stage)[result.index]?.classList.add("hit");
+    stage.classList.remove("live");
   },
-  async suit() { await pause(450); },
-  async duel() { await pause(450); },
+  async suit(stage, t, result) {
+    stage.innerHTML = modernStage.suit(t, null);
+    await pause(200);
+    await flipCard($(".mg-flip", stage), result.card);
+    await pause(750);
+  },
+  async duel(stage, t, result) {
+    stage.innerHTML = modernStage.duel(t, null);
+    await pause(150);
+    await flipCard($(".left .mg-flip", stage), result.left);
+    await pause(700);
+    await flipCard($(".right .mg-flip", stage), result.right);
+    await pause(750);
+    stage.innerHTML = modernStage.duel(t, result);
+  },
 };
 
 async function playModern() {
@@ -198,6 +360,8 @@ async function playModern() {
   modern.busy = true;
   $("#mg-play").disabled = true;
   $("#mg-banner").innerHTML = "";
+  const before = $(".mg-stage");
+  if (before) { delete before.dataset.state; $(".confetti", before)?.remove(); }
   try {
     const data = await api(`/api/games/${game}`, { bet: modern.bet, idem: crypto.randomUUID(), ...extra });
     const table = data.config.games[game];
@@ -209,9 +373,8 @@ async function playModern() {
     if (S.game === game) {
       const final = $(".mg-stage");
       // Keep the animated picture; only still views need a redraw.
-      if (reduceMotion() || game === "suit" || game === "duel") final.innerHTML = modernStage[game](table, data.round.result);
-      if (game === "wheel" && reduceMotion()) $(".wheel-turn", final).style.transform = `rotate(${-(data.round.result.index + 0.5) * (360 / table.sectors.length)}deg)`;
-      if (game === "plinko") $$(".plinko-bins span", final)[data.round.result.bin]?.classList.add("on");
+      if (reduceMotion() || final !== stage) final.innerHTML = modernStage[game](table, data.round.result);
+      decorateStage(final, data.round.result.multiplier);
       $("#mg-banner").innerHTML = modernBanner(data.round);
     }
   } catch (error) {
