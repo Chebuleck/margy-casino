@@ -8,12 +8,12 @@ const ENGINE_LEVELS = {
   hard: { skill: 20, go: "movetime 3000", random: 0 },
 };
 const LEVEL_INFO = {
-  easy: ["Лёгкий", "Тренировка, без награды"],
-  medium: ["Средний", "Победа даёт бейдж «Грандмастер» после проверки"],
-  hard: ["Сложный", "100 бонусных фишек после проверки. Один раз"],
+  easy: ["Лёгкий", "Тренировка без награды. Клевер часто зевает."],
+  medium: ["Средний", "Победа даёт бейдж «Грандмастер» после проверки."],
+  hard: ["Сложный", "Stockfish в полную силу. Победа даёт 100 бонусных фишек, один раз."],
 };
 
-const chessUi = { data: null, selected: "", busy: false, engine: null, promo: null };
+const chessUi = { level: "medium", data: null, selected: "", busy: false, engine: null, promo: null };
 
 // ---------- Mascot ----------
 
@@ -74,29 +74,52 @@ function switchChallenge() {
   setTimeout(() => { wipe.remove(); switchChallenge.busy = false; }, 1150);
 }
 
+const REWARD_ICONS = {
+  badge: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M15 4h7l4 14-7 2zM33 4h-7l-4 14 7 2z" fill="#ad7af7"/><circle cx="24" cy="31" r="13" fill="currentColor"/><path d="M24 23l2.4 5 5.4.7-4 3.7 1 5.4-4.8-2.7-4.8 2.7 1-5.4-4-3.7 5.4-.7z" fill="#1a1430"/></svg>',
+  chips: '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="currentColor"/><circle cx="24" cy="24" r="15" fill="none" stroke="#1a1430" stroke-width="5" stroke-dasharray="6 5.8"/><circle cx="24" cy="24" r="8" fill="#1a1430"/></svg>',
+};
+
+function rewardTile(icon, name, status, got) {
+  const state = got ? "got" : status === "pending" ? "wait" : "";
+  const label = got ? "Получено" : status === "pending" ? "Ждёт проверки" : status === "rejected" ? "Отклонено" : "Не получено";
+  return `<div class="reward ${state}">${REWARD_ICONS[icon]}<b>${name}</b><small>${label}</small></div>`;
+}
+
 function renderChallengeHome() {
   const box = $("#challenge");
   if (!box) return;
   const data = chessUi.data;
-  const status = !data ? "" : [
-    data.badge ? '<em class="gm-badge">Грандмастер</em>' : "",
-    data.badgeStatus === "pending" ? "<span>Бейдж ждёт проверки администратора</span>" : "",
-    data.badgeStatus === "rejected" ? "<span>Заявка на бейдж отклонена</span>" : "",
-    data.prizeStatus === "pending" ? "<span>Приз ждёт проверки администратора</span>" : "",
-    data.prizeStatus === "paid" ? "<span>Приз получен</span>" : "",
-    data.prizeStatus === "rejected" ? "<span>Заявка на приз отклонена</span>" : "",
-  ].join("");
-  const resume = data?.game?.status === "active"
-    ? `<button type="button" class="level resume" data-resume><b>Продолжить партию</b><small>${LEVEL_INFO[data.game.level][0]} уровень, ходов: ${Math.ceil(data.game.moves.length / 2)}</small></button>` : "";
+  const game = data?.game?.status === "active" ? data.game : null;
+  const actions = game
+    ? `<button type="button" class="challenge-play" data-resume>Продолжить партию<small>${LEVEL_INFO[game.level][0]} уровень, ходов: ${Math.ceil(game.moves.length / 2)}</small></button>
+       <button type="button" class="challenge-new" data-start>Новая партия</button>`
+    : '<button type="button" class="challenge-play" data-start>Играть</button>';
   box.innerHTML = `
-    <div class="challenge-hero">${mascot("smug")}<div><h2>Обыграй меня</h2><p>Тут не везение, а голова. Ставок нет.</p></div></div>
-    <div class="challenge-status">${status}</div>
-    <h3>Шахматы</h3>
-    ${resume}
-    ${Object.entries(LEVEL_INFO).map(([id, [name, about]]) =>
-      `<button type="button" class="level ${id}" data-level="${id}"><b>${name}</b><small>${about}</small></button>`).join("")}
+    <div class="challenge-hero"><div><h2>Обыграй меня</h2><p>Тут не везение, а голова. Ставок нет.</p></div>${mascot("smug")}</div>
+    <div class="challenge-status"></div>
+    <h3>Игры</h3>
+    <section class="challenge-game">
+      <div class="challenge-cover"><div><b>Шахматы</b><small>Против Клевера</small></div><img src="/art/chess.svg" alt="" width="200" height="146"></div>
+      <div class="challenge-levels" role="group" aria-label="Уровень">${Object.entries(LEVEL_INFO).map(([id, [name]]) =>
+        `<button type="button" data-level="${id}" aria-pressed="${id === chessUi.level}">${name}</button>`).join("")}</div>
+      <p class="challenge-about">${LEVEL_INFO[chessUi.level][1]}</p>
+      ${actions}
+    </section>
+    <h3>Награды</h3>
+    <div class="rewards">
+      ${rewardTile("badge", "Грандмастер", data?.badgeStatus, data?.badge)}
+      ${rewardTile("chips", "100 фишек", data?.prizeStatus, data?.prizeStatus === "paid")}
+    </div>
+    <div class="challenge-soon"><b>Новая игра</b><small>Скоро</small></div>
     <p class="sheet-note">Нажми на «Clover» вверху, чтобы вернуться к обычным играм. Движок: <a href="/engine/README.txt" target="_blank" rel="noopener">Stockfish, GPL v3</a>.</p>`;
-  $$("[data-level]", box).forEach((b) => b.addEventListener("click", () => startChess(b.dataset.level)));
+  $$("[data-level]", box).forEach((b) => b.addEventListener("click", () => {
+    chessUi.level = b.dataset.level;
+    // only the choice changes, so the rest of the page stays put
+    $$("[data-level]", box).forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    $(".challenge-about", box).textContent = LEVEL_INFO[chessUi.level][1];
+    buzz(10);
+  }));
+  $("[data-start]", box).addEventListener("click", () => startChess(chessUi.level));
   $("[data-resume]", box)?.addEventListener("click", openChess);
   if (typeof cicadaDecorate === "function") cicadaDecorate(box);
 }
