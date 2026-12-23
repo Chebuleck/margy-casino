@@ -18,23 +18,38 @@ const chessUi = { level: "medium", data: null, selected: "", busy: false, engine
 // ---------- Mascot ----------
 
 const MOODS = {
-  calm: { brows: "", mouth: '<path d="M46 70q14 10 28 0" />' },
-  smug: { brows: '<path d="M38 40l16 5M82 34l-16 6"/>', mouth: '<path d="M46 71q18 12 30-4" />' },
-  worried: { brows: '<path d="M38 45l16-7M82 45l-16-7"/>', mouth: '<path d="M46 76q7-8 14 0t14 0" />' },
-  happy: { brows: "", mouth: '<path d="M44 68q16 22 32 0z" fill="#06301f"/>' },
-  sad: { brows: '<path d="M38 44l16-6M82 44l-16-6"/>', mouth: '<path d="M46 78q14-12 28 0" />' },
-  think: { brows: '<path d="M38 38h16M66 34l16 4"/>', mouth: '<path d="M50 73h20" />' },
+  calm: { brows: "", mouth: '<path d="M50 72q10 9 20 0" />' },
+  smug: { brows: '<path d="M39 43l15 4M81 37l-15 7"/>', mouth: '<path d="M49 73q13 9 24-4" />' },
+  worried: { brows: '<path d="M39 45l14-6M81 45l-14-6"/>', mouth: '<path d="M50 77q5-6 10 0t10 0" />' },
+  happy: { brows: "", mouth: '<path d="M48 70q12 19 24 0z" fill="#0a3d2c"/><path d="M54 77q6-4 12 0-6 5-12 0z" fill="#ff8da6" stroke="none"/>' },
+  sad: { brows: '<path d="M39 43l14-5M81 43l-14-5"/>', mouth: '<path d="M50 78q10-10 20 0" />' },
+  think: { brows: '<path d="M40 39h13M68 36l13 4"/>', mouth: '<path d="M54 74q7-2 13 0" />' },
 };
+
+// One heart-shaped leaf with its tip in the middle of the flower.
+const LEAF = "M0 0C-5-8-27-22-28-39-29-54-9-59 0-46 9-59 29-54 28-39 27-22 5-8 0 0Z";
+let mascotCount = 0;
 
 function mascot(mood = "calm") {
   const face = MOODS[mood] || MOODS.calm;
-  const leaf = "M60 58C40 44 20 42 22 25C23 11 42 8 50 20C53 7 70 5 74 17C89 8 103 22 93 35C110 41 107 62 91 63C104 74 94 93 79 87C80 103 60 108 57 93C48 108 29 101 32 86C16 92 5 73 20 64C5 56 12 36 28 39C36 40 48 50 60 58Z";
+  // gradient ids must differ between copies: a hidden first copy would blank the rest
+  const id = "clv" + ++mascotCount;
+  const leaves = [-45, 45, 135, 225].map((angle) => `<g transform="translate(60 60) rotate(${angle}) scale(1.1)">
+    <path d="${LEAF}" fill="url(#${id}l)" stroke="#11715a" stroke-width="2"/>
+    <path d="M0-22V-38" stroke="#d9fff0" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+    <ellipse cx="-15" cy="-44" rx="6" ry="3.5" transform="rotate(-25 -15 -44)" fill="#fff" opacity=".45"/></g>`).join("");
+  const eye = (x) => `<ellipse cx="${x}" cy="56" rx="9.5" ry="11.5" fill="#fff"/>`;
+  const pupil = (x) => `<circle cx="${x}" cy="${mood === "think" ? 53 : 58}" r="6" fill="#0a3d2c"/><circle cx="${x + 2.4}" cy="${mood === "think" ? 50.5 : 55.5}" r="2.3" fill="#fff"/><circle cx="${x - 2}" cy="${mood === "think" ? 55.5 : 60.5}" r="1" fill="#fff"/>`;
   return `<svg class="mascot ${mood}" viewBox="0 0 120 124" aria-hidden="true">
-    <path d="M62 88q4 22 22 30" fill="none" stroke="#179d82" stroke-width="8" stroke-linecap="round"/>
-    <path d="${leaf}" fill="#179d82" transform="translate(2 5)"/><path d="${leaf}" fill="#72e9b5"/>
-    <g fill="#fff"><ellipse cx="47" cy="54" rx="10" ry="12"/><ellipse cx="74" cy="54" rx="10" ry="12"/></g>
-    <g class="pupils" fill="#06301f"><circle cx="49" cy="56" r="5"/><circle cx="72" cy="56" r="5"/></g>
-    <g fill="none" stroke="#06301f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${face.brows}${face.mouth}</g></svg>`;
+    <defs><radialGradient id="${id}l" cx=".5" cy=".7" r=".9"><stop offset="0" stop-color="#1fa57c"/><stop offset=".55" stop-color="#4fd9a4"/><stop offset="1" stop-color="#a9ffd6"/></radialGradient>
+    <radialGradient id="${id}f" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#d8ffec"/><stop offset=".6" stop-color="#86f0c0"/><stop offset="1" stop-color="#46cf9b"/></radialGradient></defs>
+    <path d="M60 78q-2 30 20 42" fill="none" stroke="#11715a" stroke-width="9" stroke-linecap="round"/>
+    <path d="M60 78q-2 30 20 42" fill="none" stroke="#35c08f" stroke-width="5" stroke-linecap="round"/>
+    ${leaves}
+    <circle cx="60" cy="61" r="27" fill="url(#${id}f)" stroke="#11715a" stroke-width="2"/>
+    <g fill="#ff8da6" opacity=".55"><ellipse cx="40" cy="70" rx="5" ry="3.2"/><ellipse cx="80" cy="70" rx="5" ry="3.2"/></g>
+    ${eye(48)}${eye(72)}<g class="pupils">${pupil(49)}${pupil(71)}</g>
+    <g fill="none" stroke="#0a3d2c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${face.brows}${face.mouth}</g></svg>`;
 }
 
 function say(mood, text) {
