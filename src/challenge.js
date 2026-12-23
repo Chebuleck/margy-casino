@@ -1,50 +1,17 @@
 // "Вызов": free chess against the Clover mascot. The server owns the position
-// and the bot, so the phone can only ask to move. Rewards are once per account.
+// and checks every move. The bot is Stockfish lite on the phone
+// (public/js/challenge.js), so its moves can be faked: no reward is given until
+// an admin has looked at the game. Rewards are once per account.
 import { Chess } from "chess.js";
 import { q, nowSec, HttpError, ensureWallet, requireAdmin, auditAdmin } from "./core.js";
 import { randomId } from "./crypto.js";
 
 export const CHESS_LEVELS = ["easy", "medium", "hard"];
 export const CHESS_PRIZE = 100; // bonus chips for beating the hard level
-export const CHESS_API = "https://chess-api.com/v1";
 
 const uci = (m) => m.from + m.to + (m.promotion || "");
 const squares = (move) => ({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
 const isLegal = (chess, move) => chess.moves({ verbose: true }).some((m) => uci(m) === move);
-
-// Easy is played by Stockfish lite on the phone (public/js/challenge.js), which
-// reports the bot's move to /api/chess/bot. That can be faked, so it pays
-// nothing. Medium (badge) and hard (prize) are played here.
-export const SERVER_LEVELS = {
-  // shallow search plus some careless moves, so a person can beat it
-  medium: { depth: 2, random: 0.2 },
-  hard: { depth: 18, random: 0 },
-};
-
-// Stockfish behind chess-api.com. Never falls back to a weaker move when the
-// service fails, because these levels give rewards.
-export async function serverMove(env, level, chess, random = Math.random) {
-  const { depth, random: careless } = SERVER_LEVELS[level];
-  if (random() < careless) {
-    const moves = chess.moves({ verbose: true });
-    return uci(moves[Math.floor(random() * moves.length)]);
-  }
-  const fetcher = env.CHESS_FETCH || fetch;
-  let move = "";
-  try {
-    const response = await fetcher(CHESS_API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fen: chess.fen(), depth, maxThinkingTime: 100 }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const data = await response.json();
-    move = String(data.move || "");
-  } catch {}
-  const legal = chess.moves({ verbose: true }).find((m) => uci(m) === move);
-  if (!legal) throw new HttpError("Клевер задумался и не ответил. Повторите ход.", 503);
-  return move;
-}
 
 // Position without move counters, for threefold repetition.
 const positionKey = (chess) => chess.fen().split(" ").slice(0, 4).join(" ");
@@ -57,7 +24,7 @@ function outcome(chess, positions) {
 }
 
 async function rewardRow(env, userId) {
-  return q.one(env.DB, "SELECT badge_at, prize_status FROM chess_rewards WHERE user_id = ?", userId);
+  return q.one(env.DB, "SELECT badge_at, badge_status, prize_status FROM chess_rewards WHERE user_id = ?", userId);
 }
 
 async function view(env, user, game, extra = {}) {
@@ -81,6 +48,7 @@ async function view(env, user, game, extra = {}) {
     game: current,
     prize: CHESS_PRIZE,
     badge: !!reward?.badge_at,
+    badgeStatus: reward?.badge_status || "",
     prizeStatus: reward?.prize_status || "",
     ...extra,
   };
@@ -110,21 +78,19 @@ export async function handleChessNew(env, user, body) {
   return view(env, user, await loadGame(env, user.id));
 }
 
-async function grantRewards(env, user, game) {
-  if (game.level === "easy") return;
-  const t = nowSec();
-  await q.run(env.DB, "INSERT OR IGNORE INTO chess_rewards (user_id, badge_at, prize_status) VALUES (?, 0, '')", user.id);
-  await q.run(env.DB, "UPDATE chess_rewards SET badge_at = ? WHERE user_id = ? AND badge_at = 0", t, user.id);
-  if (game.level === "hard") {
-    // Only the first hard win files a prize request; an admin confirms it.
-    await q.run(
-      env.DB,
-      "UPDATE chess_rewards SET prize_status = 'pending', prize_game = ?, prize_at = ? WHERE user_id = ? AND prize_status = ''",
-      game.moves_json,
-      t,
-      user.id
-    );
-  }
+// A win only files a request; the first one per reward counts.
+async function fileRequest(env, user, game) {
+  const kind = { medium: "badge", hard: "prize" }[game.level];
+  if (!kind) return;
+  await q.run(env.DB, "INSERT OR IGNORE INTO chess_rewards (user_id) VALUES (?)", user.id);
+  await q.run(
+    env.DB,
+    `UPDATE chess_rewards SET ${kind}_status = 'pending', ${kind}_game = ?, ${kind === "badge" ? "badge_asked_at" : "prize_at"} = ? WHERE user_id = ? AND ${kind}_status = ''` +
+      (kind === "badge" ? " AND badge_at = 0" : ""),
+    game.moves_json,
+    nowSec(),
+    user.id
+  );
 }
 
 // Applies moves to a stored game and saves it if nothing else changed it meanwhile.
@@ -154,7 +120,7 @@ async function advance(env, user, game, pick) {
     game.version
   );
   if (!saved.meta.changes) throw new HttpError("Партия изменилась, обновите доску", 409);
-  if (result === "win") await grantRewards(env, user, next);
+  if (result === "win") await fileRequest(env, user, next);
   return view(env, user, next, { reply });
 }
 
@@ -170,20 +136,13 @@ export async function handleChessMove(env, user, body) {
   const wanted = String(body.move || "");
   return advance(env, user, game, async (chess, play) => {
     if (chess.turn() !== "w" || !isLegal(chess, wanted)) throw new HttpError("Так ходить нельзя", 400);
-    let result = play(wanted);
-    let reply = "";
-    if (!result && SERVER_LEVELS[game.level]) {
-      reply = await serverMove(env, game.level, chess);
-      result = play(reply);
-    }
-    return { result, reply };
+    return { result: play(wanted), reply: "" };
   });
 }
 
 export async function handleChessBot(env, user, body) {
   const game = await activeGame(env, user, body.id);
   const move = String(body.move || "");
-  if (SERVER_LEVELS[game.level]) throw new HttpError("На этом уровне ходит сервер", 400);
   return advance(env, user, game, async (chess, play) => {
     if (chess.turn() !== "b" || !isLegal(chess, move)) throw new HttpError("Так ходить нельзя", 400);
     return { result: play(move), reply: move };
@@ -195,51 +154,64 @@ export async function handleChessResign(env, user) {
   return handleChessState(env, user);
 }
 
-// ---------- Admin: prize requests ----------
+// ---------- Admin: reward requests ----------
+
+// The whole game as PGN, to paste into an analysis board.
+function toPgn(movesJson) {
+  const chess = new Chess();
+  for (const move of JSON.parse(movesJson || "[]")) chess.move(squares(move));
+  const parts = [];
+  chess.history().forEach((san, i) => parts.push(i % 2 ? san : `${i / 2 + 1}. ${san}`));
+  return parts.join(" ");
+}
 
 export async function handleChessPrizes(env, user) {
   await requireAdmin(env, user);
   const rows = (await q.all(
     env.DB,
-    "SELECT r.user_id, r.prize_status, r.prize_at, r.prize_game, u.handle, u.nickname FROM chess_rewards r " +
-      "JOIN users u ON u.id = r.user_id WHERE r.prize_status <> '' ORDER BY r.prize_status = 'pending' DESC, r.prize_at DESC LIMIT 30"
+    "SELECT r.*, u.handle, u.nickname FROM chess_rewards r JOIN users u ON u.id = r.user_id " +
+      "WHERE r.badge_status = 'pending' OR r.prize_status = 'pending' ORDER BY r.prize_at DESC, r.badge_asked_at DESC LIMIT 30"
   )).results || [];
-  return {
-    ok: true,
-    prize: CHESS_PRIZE,
-    requests: rows.map((r) => ({
-      userId: r.user_id,
-      name: r.nickname || r.handle || "Игрок",
-      status: r.prize_status,
-      at: r.prize_at,
-      moves: JSON.parse(r.prize_game || "[]"),
-    })),
-  };
+  const requests = [];
+  for (const r of rows) {
+    for (const kind of ["prize", "badge"]) {
+      if (r[kind + "_status"] !== "pending") continue;
+      requests.push({ userId: r.user_id, kind, name: r.nickname || r.handle || "Игрок", pgn: toPgn(r[kind + "_game"]) });
+    }
+  }
+  return { ok: true, prize: CHESS_PRIZE, requests };
 }
 
 export async function handleChessDecide(env, user, body) {
   await requireAdmin(env, user);
   const userId = String(body.userId || "");
+  const kind = body.kind === "badge" ? "badge" : "prize";
   const approve = body.approve === true;
   const row = await rewardRow(env, userId);
-  if (row?.prize_status !== "pending") throw new HttpError("Заявка уже обработана", 409);
-  if (approve) {
+  if (row?.[kind + "_status"] !== "pending") throw new HttpError("Заявка уже обработана", 409);
+  const t = nowSec();
+  if (!approve) {
+    await q.run(env.DB, `UPDATE chess_rewards SET ${kind}_status = 'rejected' WHERE user_id = ? AND ${kind}_status = 'pending'`, userId);
+  } else if (kind === "badge") {
+    await q.run(env.DB, "UPDATE chess_rewards SET badge_status = 'paid', badge_at = ? WHERE user_id = ? AND badge_status = 'pending'", t, userId);
+  } else {
     await ensureWallet(env, userId);
-    const t = nowSec();
     // The unique ledger idem makes a second approval roll the whole batch back.
+    // Beating the hard level also earns the badge.
     try {
       await env.DB.batch([
         env.DB.prepare("INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'chess_prize', ?, 'chess', 'Победа над Клевером', ?, ?)")
           .bind(randomId(), userId, CHESS_PRIZE, t, "chess-prize:" + userId),
         env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(CHESS_PRIZE, t, userId),
-        env.DB.prepare("UPDATE chess_rewards SET prize_status = 'paid' WHERE user_id = ? AND prize_status = 'pending'").bind(userId),
+        env.DB.prepare(
+          "UPDATE chess_rewards SET prize_status = 'paid', badge_at = CASE WHEN badge_at = 0 THEN ? ELSE badge_at END, " +
+            "badge_status = 'paid' WHERE user_id = ? AND prize_status = 'pending'"
+        ).bind(t, userId),
       ]);
     } catch {
       throw new HttpError("Заявка уже обработана", 409);
     }
-  } else {
-    await q.run(env.DB, "UPDATE chess_rewards SET prize_status = 'rejected' WHERE user_id = ? AND prize_status = 'pending'", userId);
   }
-  await auditAdmin(env, user, approve ? "chess-approve" : "chess-reject", userId, {});
+  await auditAdmin(env, user, `chess-${kind}-${approve ? "approve" : "reject"}`, userId, {});
   return { ok: true };
 }
