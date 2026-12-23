@@ -441,6 +441,7 @@ function setTab(tab) {
   if (tab === "social") { renderLeaderboard(); renderFeed(); loadPvp(); }
   if (tab === "profile") renderProfile();
   if (tab === "fair") renderFair();
+  if (typeof chatActive === "function") chatActive(tab === "chat");
 }
 
 function openSheet(title, html, kind = "") {

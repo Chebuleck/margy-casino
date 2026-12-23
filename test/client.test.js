@@ -63,7 +63,7 @@ test("home shows remaining turnover, hides it in demo, and never shows a negativ
 
 test("bottom navigation has visible labels and all targets exist", () => {
   const tabs = [...html.matchAll(/data-tab="(\w+)"[^\n]*?<span>([^<]+)<\/span>/g)];
-  assert.equal(tabs.length, 5);
+  assert.equal(tabs.length, 6);
   for (const [, name] of tabs) assert.ok(html.includes('id="tab-' + name + '"'));
   assert.equal(html.split('id="limit-link"').length, 2);
 });

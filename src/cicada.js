@@ -3,6 +3,7 @@
 import { q, nowSec, HttpError, ensureWallet, isAdmin } from "./core.js";
 import { randomId } from "./crypto.js";
 import { sha256Hex } from "./fair.js";
+import { postNews } from "./chat.js";
 import DATA from "./cicada-data.js";
 
 export const CICADA_PRIZE = 500; // bonus chips, first solver only
@@ -81,6 +82,7 @@ export async function handleCicadaAnswer(env, user, body) {
         env.DB.prepare("UPDATE wallets SET bonus_chips = bonus_chips + ?, updated_at = ? WHERE user_id = ?").bind(CICADA_PRIZE, t, user.id),
         advance,
       ]);
+      await postNews(env, user.id, "стал первым Иллюминатом");
     } catch (error) {
       if (!(await winnerOf(env))) throw error;
       await advance.run();
