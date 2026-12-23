@@ -445,3 +445,40 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 .cicada-say{margin:0;min-height:1.4em}
 .cicada-end .mascot{width:140px;height:145px}
 .cicada-end{display:flex;flex-direction:column;align-items:center}
+
+/* Chat */
+#tab-chat:not([hidden]){display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 190px - env(safe-area-inset-bottom));min-height:360px}
+.chat-head{display:flex;align-items:baseline;justify-content:space-between}.chat-head .section-title{margin:0}
+#chat-online{font-size:12px;color:var(--muted)}
+.chat-pin{text-align:left;padding:10px 14px;border-radius:14px;border:1px solid #ffc05366;background:var(--surface);color:inherit;font:inherit;font-size:13px}
+.chat-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px}
+.chat-list>:first-child{margin-top:auto}
+.chat-msg{display:flex;gap:8px;align-items:flex-start;max-width:92%}.chat-msg.mine{align-self:flex-end;flex-direction:row-reverse}
+.chat-ava{flex:0 0 34px;height:34px;border-radius:50%;border:0;padding:0;overflow:hidden;background:var(--primary-container);color:var(--on-primary-container);font:inherit;font-weight:800}
+.chat-ava img{width:100%;height:100%;object-fit:cover}
+.chat-bubble{min-width:0;padding:8px 12px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.chat-msg.mine .chat-bubble{background:color-mix(in srgb,var(--primary-container) 55%,var(--surface))}
+.chat-msg.mentioned .chat-bubble{border-color:#ffc053}
+.chat-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px}.chat-meta .gm-badge{margin:0}
+.chat-meta time{color:var(--muted)}
+.chat-more{margin-left:auto;border:0;background:none;color:var(--muted);font:inherit;font-weight:800;min-width:32px;cursor:pointer}
+.chat-text{margin-top:2px;line-height:1.4;overflow-wrap:anywhere}
+.admin-badge{background:#72e9b5;color:#06301f}
+.chat-reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chat-reacts button{border:1px solid var(--line);background:transparent;color:inherit;border-radius:999px;padding:3px 9px;font:inherit;font-size:13px}
+.chat-reacts button.on{border-color:#72e9b5;background:#72e9b522}
+.chat-duel{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-top:6px;padding:10px 12px;border-radius:14px;border:1px solid #ffc05355;background:radial-gradient(90% 100% at 100% 0,#ffc05322,transparent)}
+.chat-duel small{display:block;color:var(--muted);font-size:12px}
+.chat-duel.finished,.chat-duel.cancelled{border-color:var(--line);background:none}
+.chat-duel button,.chat-duel-form button{border:0;border-radius:12px;background:#72e9b5;color:#06301f;font:inherit;font-weight:800;padding:10px 14px;cursor:pointer}
+.chat-news{align-self:center;text-align:center;font-size:12px;padding:6px 14px;border-radius:999px;background:#ffc0531f;border:1px solid #ffc05344}
+.chat-form{display:flex;gap:8px}
+.chat-form input{flex:1;min-width:0;padding:0 14px;height:46px;border-radius:23px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit}
+.chat-form button{flex:0 0 46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:inherit;display:grid;place-items:center;font-size:20px;cursor:pointer}
+.chat-form .chat-send{border:0;background:#72e9b5;color:#06301f}.chat-duel-btn svg{width:22px;height:22px}
+.chat-emoji{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px}
+.chat-emoji button{flex:1;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:22px}
+.chat-actions{display:grid;gap:8px}
+.chat-actions button{min-height:46px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:600}
+.chat-duel-form{display:grid;gap:12px}.chat-duel-form label{display:grid;gap:4px;font-size:13px}
+.chat-duel-form select,.chat-duel-form input{height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit}

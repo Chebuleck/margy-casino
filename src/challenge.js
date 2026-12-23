@@ -2,6 +2,7 @@
 // and checks every move. The bot is Stockfish lite on the phone
 // (public/js/challenge.js), so its moves can be faked: no reward is given until
 // an admin has looked at the game. Rewards are once per account.
+import { postNews } from "./chat.js";
 import { Chess } from "chess.js";
 import { q, nowSec, HttpError, ensureWallet, requireAdmin, auditAdmin } from "./core.js";
 import { randomId } from "./crypto.js";
@@ -212,6 +213,7 @@ export async function handleChessDecide(env, user, body) {
       throw new HttpError("Заявка уже обработана", 409);
     }
   }
+  if (approve) await postNews(env, userId, kind === "badge" ? "получил бейдж «Грандмастер»" : "обыграл Клевера на сложном уровне");
   await auditAdmin(env, user, `chess-${kind}-${approve ? "approve" : "reject"}`, userId, {});
   return { ok: true };
 }
