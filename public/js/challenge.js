@@ -98,6 +98,7 @@ function renderChallengeHome() {
     <p class="sheet-note">Нажми на «Clover» вверху, чтобы вернуться к обычным играм. Движок: <a href="/engine/README.txt" target="_blank" rel="noopener">Stockfish, GPL v3</a>.</p>`;
   $$("[data-level]", box).forEach((b) => b.addEventListener("click", () => startChess(b.dataset.level)));
   $("[data-resume]", box)?.addEventListener("click", openChess);
+  if (typeof cicadaDecorate === "function") cicadaDecorate(box);
 }
 
 async function loadChess() {

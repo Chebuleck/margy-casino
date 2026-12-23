@@ -408,3 +408,21 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 @keyframes leafFly{from{transform:rotate(var(--a)) translateX(0) scale(.4) rotate(0)}to{transform:rotate(var(--a)) translateX(110vmax) scale(2.4) rotate(520deg)}}
 @keyframes wipeMascot{0%,15%{transform:scale(0) rotate(-120deg);opacity:0}45%,70%{transform:scale(1) rotate(0);opacity:1}100%{transform:scale(1.25);opacity:0}}
 @media(prefers-reduced-motion:no-preference){html:not([data-motion=off]) .challenge-hero .mascot{animation:mgPop .6s ease-out}}
+
+/* Hidden quest */
+.challenge-hero .mascot{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.cicada-mark{margin:18px 0 0;text-align:center;font-family:monospace;letter-spacing:2px;opacity:.28;user-select:all}
+.il-badge{background:#0b0b10;color:#ffd465;border:1px solid #ffd46588}
+#cicada{background:#050507;color:#d9ffe9}
+#cicada-body{display:flex;flex-direction:column;gap:14px;align-items:center;max-width:560px;text-align:center}
+.cicada-title{margin:0;font-family:monospace}
+.cicada-text{margin:0;font-family:monospace;line-height:1.7;white-space:pre-wrap;word-break:break-word;width:100%}
+.cicada-img{width:min(100%,420px);border-radius:10px}
+#cicada audio{width:100%}
+.cicada-file{color:#72e9b5;font-family:monospace}
+.cicada-form{display:flex;gap:8px;width:100%}
+.cicada-form input{flex:1;min-width:0;padding:12px 14px;border-radius:12px;border:1px solid #72e9b555;background:#0d1210;color:inherit;font:inherit;text-transform:uppercase}
+.cicada-form button{width:52px;border:0;border-radius:12px;background:#72e9b5;color:#06301f;font-size:22px;cursor:pointer}
+.cicada-say{margin:0;min-height:1.4em}
+.cicada-end .mascot{width:140px;height:145px}
+.cicada-end{display:flex;flex-direction:column;align-items:center}
