@@ -17,10 +17,22 @@ function cicadaDecorate(box) {
   else cicadaLoad().then((data) => { mark.textContent = data.whisper; }).catch(() => {});
   if (cicada.data?.winner?.me) $(".challenge-status", box).insertAdjacentHTML("beforeend", '<em class="gm-badge il-badge">Иллюминат</em>');
 
-  const door = $(".challenge-hero .mascot", box);
-  const stop = () => clearTimeout(cicada.hold);
-  door.addEventListener("pointerdown", () => { stop(); cicada.hold = setTimeout(cicadaOpen, 3000); });
-  ["pointerup", "pointercancel", "pointerleave"].forEach((type) => door.addEventListener(type, stop));
+  const door = document.createElement("span");
+  door.className = "cicada-door";
+  const art = $(".challenge-hero .mascot", box);
+  art.replaceWith(door);
+  door.appendChild(art);
+  const stop = () => { clearTimeout(cicada.hold); door.classList.remove("holding"); };
+  const start = (event) => {
+    // stops the browser's own long-press menu, selection and scrolling
+    event.preventDefault();
+    stop();
+    door.classList.add("holding");
+    cicada.hold = setTimeout(() => { stop(); cicadaOpen(); }, 2500);
+  };
+  door.addEventListener("touchstart", start, { passive: false });
+  door.addEventListener("mousedown", start);
+  ["touchend", "touchcancel", "mouseup", "mouseleave"].forEach((type) => door.addEventListener(type, stop));
   door.addEventListener("contextmenu", (event) => event.preventDefault());
 }
 
