@@ -410,7 +410,9 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 @media(prefers-reduced-motion:no-preference){html:not([data-motion=off]) .challenge-hero .mascot{animation:mgPop .6s ease-out}}
 
 /* Hidden quest */
-.challenge-hero .mascot{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.cicada-door{flex:0 0 112px;display:block;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+.cicada-door .mascot{display:block;pointer-events:none}
+.cicada-door.holding{transform:scale(.82);transition:transform 2.5s linear}
 .cicada-mark{margin:18px 0 0;text-align:center;font-family:monospace;letter-spacing:2px;opacity:.28;user-select:all}
 .il-badge{background:#0b0b10;color:#ffd465;border:1px solid #ffd46588}
 #cicada{background:#050507;color:#d9ffe9}
