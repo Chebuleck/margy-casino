@@ -1,4 +1,4 @@
-// cicada.js — the hidden quest. Hold the laughing mascot to find the door.
+// cicada.js
 
 const cicada = { data: null, hold: 0, busy: false };
 
@@ -7,7 +7,7 @@ async function cicadaLoad() {
   return cicada.data;
 }
 
-// Called after the challenge home is drawn: adds the faint mark and the secret.
+// Called after the challenge home is drawn.
 function cicadaDecorate(box) {
   const mark = document.createElement("p");
   mark.className = "cicada-mark";
