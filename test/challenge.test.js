@@ -4,103 +4,106 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
 import { createEnv, Client } from "../local/env.mjs";
-import { CHESS_PRIZE, serverMove } from "../src/challenge.js";
+import { CHESS_PRIZE } from "../src/challenge.js";
 
 const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "schema.sql");
-// Fool's mate, mirrored so the player (white) wins: the fake engine walks into it.
+// Fool's mate, mirrored so the player (white) wins: the "phone" walks into it.
 const BOT = ["f7f6", "g7g5"];
 const WIN = ["e2e4", "d2d4", "d1h5"];
-const engine = () => {
-  let i = 0;
-  return async () => ({ json: async () => ({ move: BOT[i++] }) });
-};
 
-async function setup(extra = {}) {
+async function setup() {
   const ctx = createEnv({ schemaPath, overrides: { ADMIN_UIDS: "mock:boss" } });
-  Object.assign(ctx.env, extra);
   const player = new Client(undefined, ctx.env);
   await player.get("/api/mock/login?user=chess");
   return { ctx, player };
 }
 
-async function winHard(ctx, player) {
-  ctx.env.CHESS_FETCH = engine();
-  const { data } = await player.post("/api/chess/new", { level: "hard" });
+async function win(player, level) {
+  const id = (await player.post("/api/chess/new", { level })).data.game.id;
   let last;
-  for (const move of WIN) last = await player.post("/api/chess/move", { id: data.game.id, move });
-  return last.data;
+  for (let i = 0; i < WIN.length; i++) {
+    last = (await player.post("/api/chess/move", { id, move: WIN[i] })).data;
+    if (BOT[i]) await player.post("/api/chess/bot", { id, move: BOT[i] });
+  }
+  return last;
 }
 
-test("the phone plays the bot on easy only", async () => {
-  const { ctx, player } = await setup();
-  const id = (await player.post("/api/chess/new", { level: "easy" })).data.game.id;
-  assert.equal((await player.post("/api/chess/bot", { id, move: "e7e5" })).status, 400);
-  const mine = (await player.post("/api/chess/move", { id, move: "e2e4" })).data;
-  assert.deepEqual(mine.game.legal, []);
-  assert.equal((await player.post("/api/chess/move", { id, move: "d2d4" })).status, 400);
-  const bot = (await player.post("/api/chess/bot", { id, move: "e7e5" })).data;
-  assert.deepEqual(bot.game.moves, ["e2e4", "e7e5"]);
-  for (const level of ["medium", "hard"]) {
-    const other = (await player.post("/api/chess/new", { level })).data.game.id;
-    assert.equal((await player.post("/api/chess/bot", { id: other, move: "e7e5" })).status, 400, level);
-  }
-  ctx.close();
-});
-
-test("medium asks the engine for a shallow move and sometimes plays a careless one", async () => {
-  const asked = [];
-  const env = { CHESS_FETCH: async (url, init) => { asked.push(JSON.parse(init.body).depth); return { json: async () => ({ move: "e2e4" }) }; } };
-  assert.equal(await serverMove(env, "medium", new Chess(), () => 0.9), "e2e4");
-  assert.deepEqual(asked, [2]);
-  assert.notEqual(await serverMove(env, "medium", new Chess(), () => 0), "e2e4");
-  assert.equal(asked.length, 1);
-});
-
-test("a medium win gives the badge and no prize", async () => {
-  const { ctx, player } = await setup({ CHESS_FETCH: engine() });
-  // keep the careless moves out, so the scripted engine decides every reply
-  const random = Math.random;
-  Math.random = () => 0.9;
-  try {
-    const id = (await player.post("/api/chess/new", { level: "medium" })).data.game.id;
-    let last;
-    for (const move of WIN) last = (await player.post("/api/chess/move", { id, move })).data;
-    assert.equal(last.game.status, "win");
-    assert.equal(last.badge, true);
-    assert.equal(last.prizeStatus, "");
-  } finally {
-    Math.random = random;
-    ctx.close();
-  }
-});
-
-test("server rejects illegal moves and keeps the game on engine failure", async () => {
-  const { ctx, player } = await setup({ CHESS_FETCH: async () => { throw new Error("down"); } });
-  const { data } = await player.post("/api/chess/new", { level: "hard" });
-  assert.equal((await player.post("/api/chess/move", { id: data.game.id, move: "e2e5" })).status, 400);
-  assert.equal((await player.post("/api/chess/move", { id: data.game.id, move: "e2e4" })).status, 503);
-  assert.deepEqual((await player.get("/api/chess")).data.game.moves, []);
-  ctx.close();
-});
-
-test("hard win files one prize; admin approval pays bonus chips exactly once", async () => {
-  const { ctx, player } = await setup();
-  const won = await winHard(ctx, player);
-  assert.equal(won.game.status, "win");
-  assert.equal(won.badge, true);
-  assert.equal(won.prizeStatus, "pending");
-  const before = (await player.get("/api/state")).data.bonusChips;
-
-  assert.equal((await player.get("/api/admin/chess")).status, 403);
+async function admin(ctx) {
   const boss = new Client(undefined, ctx.env);
   await boss.get("/api/mock/login?user=boss");
-  const [request] = (await boss.get("/api/admin/chess")).data.requests;
-  assert.equal(request.status, "pending");
-  assert.equal((await boss.post("/api/admin/chess", { userId: request.userId, approve: true })).status, 200);
-  assert.equal((await boss.post("/api/admin/chess", { userId: request.userId, approve: true })).status, 409);
-  assert.equal((await player.get("/api/state")).data.bonusChips, before + CHESS_PRIZE);
+  return boss;
+}
 
-  const again = await winHard(ctx, player);
+test("the phone reports the bot's moves and the server checks every move", async () => {
+  const { ctx, player } = await setup();
+  for (const level of ["easy", "medium", "hard"]) {
+    const id = (await player.post("/api/chess/new", { level })).data.game.id;
+    assert.equal((await player.post("/api/chess/bot", { id, move: "e7e5" })).status, 400);
+    assert.equal((await player.post("/api/chess/move", { id, move: "e2e5" })).status, 400);
+    assert.deepEqual((await player.post("/api/chess/move", { id, move: "e2e4" })).data.game.legal, []);
+    assert.equal((await player.post("/api/chess/move", { id, move: "d2d4" })).status, 400);
+    assert.equal((await player.post("/api/chess/bot", { id, move: "e7e4" })).status, 400);
+    assert.deepEqual((await player.post("/api/chess/bot", { id, move: "e7e5" })).data.game.moves, ["e2e4", "e7e5"]);
+  }
+  ctx.close();
+});
+
+test("an easy win gives nothing", async () => {
+  const { ctx, player } = await setup();
+  const won = await win(player, "easy");
+  assert.equal(won.game.status, "win");
+  assert.equal(won.badgeStatus, "");
+  assert.equal(won.prizeStatus, "");
+  ctx.close();
+});
+
+test("a medium win waits for approval before the badge appears", async () => {
+  const { ctx, player } = await setup();
+  const won = await win(player, "medium");
+  assert.equal(won.badge, false);
+  assert.equal(won.badgeStatus, "pending");
+  assert.equal(won.prizeStatus, "");
+  assert.equal((await player.get("/api/admin/chess")).status, 403);
+  const boss = await admin(ctx);
+  const [request] = (await boss.get("/api/admin/chess")).data.requests;
+  assert.equal(request.kind, "badge");
+  assert.equal(request.pgn, "1. e4 f6 2. d4 g5 3. Qh5#");
+  const decision = { userId: request.userId, kind: "badge", approve: true };
+  assert.equal((await boss.post("/api/admin/chess", decision)).status, 200);
+  assert.equal((await boss.post("/api/admin/chess", decision)).status, 409);
+  assert.equal((await player.get("/api/chess")).data.badge, true);
+  ctx.close();
+});
+
+test("a rejected badge is not granted or requested again", async () => {
+  const { ctx, player } = await setup();
+  await win(player, "medium");
+  const boss = await admin(ctx);
+  const [request] = (await boss.get("/api/admin/chess")).data.requests;
+  await boss.post("/api/admin/chess", { userId: request.userId, kind: "badge", approve: false });
+  const again = await win(player, "medium");
+  assert.equal(again.badge, false);
+  assert.equal(again.badgeStatus, "rejected");
+  ctx.close();
+});
+
+test("a hard win pays bonus chips and the badge exactly once, after approval", async () => {
+  const { ctx, player } = await setup();
+  const before = (await player.get("/api/state")).data.bonusChips;
+  const won = await win(player, "hard");
+  assert.equal(won.prizeStatus, "pending");
+  assert.equal(won.badge, false);
+  assert.equal((await player.get("/api/state")).data.bonusChips, before);
+
+  const boss = await admin(ctx);
+  const [request] = (await boss.get("/api/admin/chess")).data.requests;
+  const decision = { userId: request.userId, kind: "prize", approve: true };
+  assert.equal((await boss.post("/api/admin/chess", decision)).status, 200);
+  assert.equal((await boss.post("/api/admin/chess", decision)).status, 409);
+  assert.equal((await player.get("/api/state")).data.bonusChips, before + CHESS_PRIZE);
+  assert.equal((await player.get("/api/chess")).data.badge, true);
+
+  const again = await win(player, "hard");
   assert.equal(again.prizeStatus, "paid");
   assert.equal((await player.get("/api/state")).data.bonusChips, before + CHESS_PRIZE);
   ctx.close();

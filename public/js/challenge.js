@@ -1,12 +1,16 @@
 // challenge.js — "Вызов" mode: the Clover mascot and chess against it.
 
 const ENGINE_URL = "/engine/stockfish-19-lite-single.js";
-// Only the easy bot runs on the phone. "random" is the share of careless moves.
-const ENGINE_LEVELS = { easy: { skill: 0, depth: 1, random: 0.35 } };
+// "random" is the share of careless moves; "go" is how long Stockfish thinks.
+const ENGINE_LEVELS = {
+  easy: { skill: 0, go: "depth 1", random: 0.35 },
+  medium: { skill: 4, go: "depth 5", random: 0 },
+  hard: { skill: 20, go: "movetime 3000", random: 0 },
+};
 const LEVEL_INFO = {
   easy: ["Лёгкий", "Тренировка, без награды"],
-  medium: ["Средний", "Победа даёт бейдж «Грандмастер» в рейтинге"],
-  hard: ["Сложный", "Победа даёт 100 бонусных фишек. Один раз"],
+  medium: ["Средний", "Победа даёт бейдж «Грандмастер» после проверки"],
+  hard: ["Сложный", "100 бонусных фишек после проверки. Один раз"],
 };
 
 const chessUi = { data: null, selected: "", busy: false, engine: null, promo: null };
@@ -76,6 +80,8 @@ function renderChallengeHome() {
   const data = chessUi.data;
   const status = !data ? "" : [
     data.badge ? '<em class="gm-badge">Грандмастер</em>' : "",
+    data.badgeStatus === "pending" ? "<span>Бейдж ждёт проверки администратора</span>" : "",
+    data.badgeStatus === "rejected" ? "<span>Заявка на бейдж отклонена</span>" : "",
     data.prizeStatus === "pending" ? "<span>Приз ждёт проверки администратора</span>" : "",
     data.prizeStatus === "paid" ? "<span>Приз получен</span>" : "",
     data.prizeStatus === "rejected" ? "<span>Заявка на приз отклонена</span>" : "",
@@ -106,7 +112,7 @@ async function loadChess() {
 // ---------- On-phone engine ----------
 
 function engineMove(fen, level) {
-  const { skill, depth } = ENGINE_LEVELS[level];
+  const { skill, go } = ENGINE_LEVELS[level];
   return new Promise((resolve, reject) => {
     const engine = (chessUi.engine ||= new Worker(ENGINE_URL));
     const fail = () => { clearTimeout(timer); engine.terminate(); chessUi.engine = null; reject(new Error("Движок не запустился. Нажми «Ход Клевера».")); };
@@ -122,7 +128,7 @@ function engineMove(fen, level) {
     engine.postMessage("uci");
     engine.postMessage("setoption name Skill Level value " + skill);
     engine.postMessage("position fen " + fen);
-    engine.postMessage("go depth " + depth);
+    engine.postMessage("go " + go);
   });
 }
 
@@ -177,7 +183,7 @@ function drawBoard(game) {
   $("#chess-board").innerHTML = html;
 }
 
-const botToMove = (game) => game.status === "active" && game.level === "easy" && game.fen.split(" ")[1] === "b";
+const botToMove = (game) => game.status === "active" && game.fen.split(" ")[1] === "b";
 
 function renderChess() {
   const data = chessUi.data;
@@ -201,8 +207,8 @@ function reactTo(data) {
   const game = data.game;
   if (game.status === "win") {
     if (game.level === "hard" && data.prizeStatus === "pending") return say("sad", "Ты меня обыграл… 100 бонусных фишек придут после проверки.");
-    if (game.level === "medium") return say("sad", "Ладно, ты Грандмастер. Бейдж уже в рейтинге.");
-    return say("sad", "Победа твоя. Это была разминка.");
+    if (game.level === "medium" && data.badgeStatus === "pending") return say("sad", "Ладно, ты силён. Бейдж придёт после проверки.");
+    return say("sad", game.level === "easy" ? "Победа твоя. Это была разминка." : "Победа твоя.");
   }
   if (game.status === "loss") return say("happy", "Мат. Ещё разок?");
   if (game.status === "draw") return say("think", "Ничья. Почти достал.");
@@ -278,7 +284,7 @@ async function playerMove(move) {
   const to = $(`#chess-board [data-sq="${move.slice(2, 4)}"]`);
   to.innerHTML = from.innerHTML;
   from.innerHTML = "";
-  say("think", game.level === "hard" ? "Думаю…" : "Хм…");
+  say("think", "Хм…");
   try {
     const data = await api("/api/chess/move", { id: game.id, move });
     chessUi.busy = false;
@@ -344,14 +350,19 @@ async function loadChessPrizes() {
   if (!box) return;
   try {
     const data = await api("/api/admin/chess");
-    const pending = data.requests.filter((r) => r.status === "pending");
-    box.innerHTML = pending.length ? `<h3 class="section-title">Призы за шахматы</h3>` + pending.map((r) => `
-      <div class="li-item chess-request"><div><b>${escapeHtml(r.name)}</b><small>Победа на сложном, ${data.prize} бонусных фишек</small>
-        <details><summary>Ходы партии (${r.moves.length})</summary><code>${escapeHtml(r.moves.join(" "))}</code></details></div>
-        <div class="row"><button type="button" data-prize="${escapeAttr(r.userId)}" data-ok="1">Выдать</button><button type="button" data-prize="${escapeAttr(r.userId)}">Отклонить</button></div></div>`).join("") : "";
+    box.innerHTML = data.requests.length ? `<h3 class="section-title">Награды за шахматы</h3>` + data.requests.map((r) => `
+      <div class="li-item chess-request"><div><b>${escapeHtml(r.name)}</b><small>${r.kind === "prize" ? `Победа на сложном, ${data.prize} бонусных фишек` : "Победа на среднем, бейдж «Грандмастер»"}</small></div>
+        <details><summary>Партия</summary><code>${escapeHtml(r.pgn)}</code>
+          <p class="sheet-note">Скопируй ходы в <a href="https://lichess.org/paste" target="_blank" rel="noopener">анализ lichess</a>. Если бот грубо зевает, это подделка.</p>
+          <button type="button" data-copy="${escapeAttr(r.pgn)}">Скопировать ходы</button></details>
+        <div class="row"><button type="button" data-prize="${escapeAttr(r.userId)}" data-kind="${r.kind}" data-ok="1">Выдать</button><button type="button" data-prize="${escapeAttr(r.userId)}" data-kind="${r.kind}">Отклонить</button></div></div>`).join("") : "";
+    $$("[data-copy]", box).forEach((b) => b.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(b.dataset.copy); toast("Скопировано"); }
+      catch { toast("Не вышло, выдели и скопируй вручную"); }
+    }));
     $$("[data-prize]", box).forEach((b) => b.addEventListener("click", async () => {
       b.disabled = true;
-      try { await api("/api/admin/chess", { userId: b.dataset.prize, approve: b.dataset.ok === "1" }); toast("Готово"); }
+      try { await api("/api/admin/chess", { userId: b.dataset.prize, kind: b.dataset.kind, approve: b.dataset.ok === "1" }); toast("Готово"); }
       catch (error) { toast(error.message); }
       loadChessPrizes();
     }));
