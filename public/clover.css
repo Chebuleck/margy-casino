@@ -1,25 +1,4 @@
 /* Clover / shared surfaces and game lobby */
-:root:not([data-theme]){
- --md-sys-color-surface-dim:#0b1115;--md-sys-color-surface:#10181c;
- --md-sys-color-surface-container-lowest:#090f12;--md-sys-color-surface-container-low:#131d22;
- --md-sys-color-surface-container:#19252c;--md-sys-color-surface-container-high:#203036;
- --md-sys-color-surface-container-highest:#27383e;--md-sys-color-on-surface:#f2faf8;
- --md-sys-color-on-surface-variant:#b1c2c7;--md-sys-color-primary:#72e9b5;--md-sys-color-on-primary:#052e23;
- --md-sys-color-primary-container:#173e34;--md-sys-color-on-primary-container:#a1f7d0;
- --md-sys-color-secondary-container:#274a40;--md-sys-color-on-secondary-container:#c7ffe6;
- --md-sys-color-outline-variant:#2b3c42;--faint:#a5bab9
-}
-:root[data-theme=light]{
- color-scheme:light;--md-sys-color-surface-dim:#f3f7f6;--md-sys-color-surface:#fff;
- --md-sys-color-surface-container-lowest:#fff;--md-sys-color-surface-container-low:#fff;
- --md-sys-color-surface-container:#edf3f1;--md-sys-color-surface-container-high:#e6eeeb;
- --md-sys-color-surface-container-highest:#dae8e2;--md-sys-color-on-surface:#122822;
- --md-sys-color-on-surface-variant:#425d55;--md-sys-color-primary:#00664c;--md-sys-color-on-primary:#fff;
- --md-sys-color-primary-container:#c4f1de;--md-sys-color-on-primary-container:#073b2c;
- --md-sys-color-secondary-container:#cce9df;--md-sys-color-on-secondary-container:#0c4834;
- --md-sys-color-outline-variant:#cbdcd7;--md-sys-color-outline:#697c74;--md-sys-color-error:#a12235;
- --faint:#49675d;--gold:#915315;--outline-soft:#d0ddd7;--shadow:0 6px 24px #082a2010
-}
 :root{--line:color-mix(in srgb,var(--on-surface) 10%,transparent);--curve:21px}
 html,body{background:var(--bg);color:var(--on-surface)}
 body{font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
@@ -143,13 +122,7 @@ body{font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nu
  .hero-card #hero-deposit{font-size:13px;--md-filled-tonal-button-leading-space:12px;--md-filled-tonal-button-trailing-space:12px}
  #wallet-history{white-space:nowrap}
 }
-[data-theme=light] .profile-badge{background:#d2f3e7;color:#125a43}
-[data-theme=light] .login{background:var(--bg)}
-[data-theme=light] .welcome-overlay{background:#0b211e66}
-[data-theme=light] .game-body :is(.bj-table,.hilo-stage){--muted:#d0f0e2}
 
-[data-theme=light] .li-amount.win{color:#006849}
-[data-theme=light] .li-amount.lose{color:#a12738}
 .list-item .li-amount{font-variant-numeric:tabular-nums;white-space:nowrap}
 .list-item .li-main{min-width:0;overflow-wrap:anywhere}
 body.compact #game-grid .game-card{padding-block:8px;min-height:132px}
@@ -367,7 +340,6 @@ body.compact .hero-card{padding:14px}
 /* Challenge mode */
 button.brand{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
 #brand-mode{display:block;font-size:11px;line-height:1;letter-spacing:.02em;color:#ffd465;font-weight:700}
-body.challenge{--bg:#100c1f;--surface:#1a1430;--surface-1:#241c42;--on-surface:#f4f1ff;--text:#f4f1ff;--muted:#aaa3c6;--line:#ffffff1a}
 body.challenge #brand-switch>svg{color:#ffd465}
 body.challenge #tab-games>:not(#challenge){display:none!important}
 #challenge{display:grid;gap:12px;color:var(--on-surface)}
@@ -375,20 +347,20 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 .challenge-hero{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:150px;padding:20px;border-radius:var(--curve);border:1px solid #ad7af755;background:linear-gradient(125deg,#3b2675,#1a1430 75%);color:#f4f1ff}
 .challenge-hero::after{content:"";position:absolute;z-index:-1;right:-40px;top:-30px;width:230px;height:230px;border-radius:50%;background:radial-gradient(#72e9b533,transparent 68%)}
 .challenge-hero .mascot{width:108px;height:112px;flex:0 0 108px}
-.challenge-hero h2{margin:0;font-size:28px;line-height:1.1;letter-spacing:-.8px}.challenge-hero p{margin:8px 0 0;color:#cfc7ee;font-size:14px;line-height:1.4}
+.challenge-hero h2{margin:0;font-size:28px;line-height:1.1;letter-spacing:-.8px}.challenge-hero p{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.4}
 .challenge-status{display:flex;gap:8px;flex-wrap:wrap}.challenge-status:empty{display:none}
 .challenge-game{display:grid;gap:12px;padding:12px;border-radius:var(--curve);border:1px solid var(--line);background:var(--surface)}
 .challenge-cover{display:flex;align-items:center;justify-content:space-between;min-height:128px;padding:0 4px 0 16px;border-radius:16px;background:radial-gradient(ellipse at 76% 70%,#ffc05340,transparent 62%),linear-gradient(120deg,#231a45,#35235f)}
-.challenge-cover b{display:block;font-size:26px;letter-spacing:-.5px;color:#fff}.challenge-cover small{font-size:14px;color:#cfc7ee}
+.challenge-cover b{display:block;font-size:26px;letter-spacing:-.5px;color:var(--on-surface)}.challenge-cover small{font-size:14px;color:var(--muted)}
 .challenge-cover img{width:52%;max-width:200px;height:124px;object-fit:contain}
-.challenge-levels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px;border-radius:18px;background:#0d0a1b}
+.challenge-levels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:4px;border-radius:18px;background:var(--surface-container-lowest)}
 .challenge-levels button{min-height:44px;border:0;border-radius:14px;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;cursor:pointer}
-.challenge-levels [aria-pressed=true]{background:#72e9b5;color:#06301f}
+.challenge-levels [aria-pressed=true]{background:var(--primary);color:var(--on-primary)}
 .challenge-levels [data-level=medium][aria-pressed=true]{background:#ad7af7;color:#160a33}
 .challenge-levels [data-level=hard][aria-pressed=true]{background:#ffc053;color:#2a1c00}
 .challenge-about{margin:0 4px;min-height:2.8em;font-size:13px;line-height:1.4;color:var(--muted)}
 .challenge-play,.challenge-new{min-height:52px;border-radius:16px;font:inherit;font-weight:800;font-size:16px;cursor:pointer}
-.challenge-play{border:0;background:#72e9b5;color:#06301f}.challenge-play small{display:block;font-weight:600;font-size:12px}
+.challenge-play{border:0;background:var(--primary);color:var(--on-primary)}.challenge-play small{display:block;font-weight:600;font-size:12px}
 .challenge-new{min-height:44px;border:1px solid var(--line);background:transparent;color:inherit;font-size:14px}
 .rewards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .reward{display:grid;justify-items:center;gap:4px;padding:14px 8px;text-align:center;border-radius:var(--curve);border:1px dashed #ffffff26;background:var(--surface)}
@@ -463,19 +435,19 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 .chat-meta time{color:var(--muted)}
 .chat-more{margin-left:auto;border:0;background:none;color:var(--muted);font:inherit;font-weight:800;min-width:32px;cursor:pointer}
 .chat-text{margin-top:2px;line-height:1.4;overflow-wrap:anywhere}
-.admin-badge{background:#72e9b5;color:#06301f}
+.admin-badge{background:var(--primary);color:var(--on-primary)}
 .chat-reacts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .chat-reacts button{border:1px solid var(--line);background:transparent;color:inherit;border-radius:999px;padding:3px 9px;font:inherit;font-size:13px}
-.chat-reacts button.on{border-color:#72e9b5;background:#72e9b522}
+.chat-reacts button.on{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 14%,transparent)}
 .chat-duel{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-top:6px;padding:10px 12px;border-radius:14px;border:1px solid #ffc05355;background:radial-gradient(90% 100% at 100% 0,#ffc05322,transparent)}
 .chat-duel small{display:block;color:var(--muted);font-size:12px}
 .chat-duel.finished,.chat-duel.cancelled{border-color:var(--line);background:none}
-.chat-duel button,.chat-duel-form button{border:0;border-radius:12px;background:#72e9b5;color:#06301f;font:inherit;font-weight:800;padding:10px 14px;cursor:pointer}
+.chat-duel button,.chat-duel-form button{border:0;border-radius:var(--radius-control,12px);background:var(--primary);color:var(--on-primary);font:inherit;font-weight:800;padding:10px 14px;cursor:pointer}
 .chat-news{align-self:center;text-align:center;font-size:12px;padding:6px 14px;border-radius:999px;background:#ffc0531f;border:1px solid #ffc05344}
 .chat-form{display:flex;gap:8px}
 .chat-form input{flex:1;min-width:0;padding:0 14px;height:46px;border-radius:23px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit}
 .chat-form button{flex:0 0 46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:inherit;display:grid;place-items:center;font-size:20px;cursor:pointer}
-.chat-form .chat-send{border:0;background:#72e9b5;color:#06301f}.chat-duel-btn svg{width:22px;height:22px}
+.chat-form .chat-send{border:0;background:var(--primary);color:var(--on-primary)}.chat-duel-btn svg{width:22px;height:22px}
 .chat-emoji{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px}
 .chat-emoji button{flex:1;height:48px;border-radius:14px;border:1px solid var(--line);background:var(--surface);font-size:22px}
 .chat-actions{display:grid;gap:8px}
@@ -492,11 +464,11 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 /* Quests, unread marker, awards */
 .quests{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:0 14px;margin-bottom:12px}
 .quests summary{min-height:48px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}
-.quests summary em{margin-left:auto;font-style:normal;font-size:12px;color:#06301f;background:#72e9b5;border-radius:999px;padding:3px 10px}
+.quests summary em{margin-left:auto;font-style:normal;font-size:12px;color:var(--on-primary);background:var(--primary);border-radius:999px;padding:3px 10px}
 .quest{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
 .quest span{display:block;font-size:14px}.quest small{color:var(--muted);font-size:12px}
 .quest i{font-style:normal;font-size:12px;color:var(--muted)}
-.quest button{border:0;border-radius:12px;padding:10px 14px;font:inherit;font-weight:800;background:#72e9b5;color:#06301f}
+.quest button{border:0;border-radius:12px;padding:10px 14px;font:inherit;font-weight:800;background:var(--primary);color:var(--on-primary)}
 .quest button:disabled{opacity:.35}
 body.challenge #quests{display:none}
 .navbtn{position:relative}

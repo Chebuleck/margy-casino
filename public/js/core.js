@@ -106,12 +106,20 @@ const prefs = (() => {
   }
 })();
 
+const PALETTES = [
+  { id: "table", name: "Игровой стол", bg: "#0b2a22", dots: ["#e8c77a", "#17473a", "#0b2a22"] },
+  { id: "calm", name: "Спокойный", bg: "#101312", dots: ["#8fe0c2", "#222926", "#101312"] },
+  { id: "toon", name: "Мультяшный", bg: "#12201d", dots: ["#7ff0b4", "#24403a", "#12201d"] },
+];
+
 const themePrefs = (() => {
+  const base = { palette: "table", motion: true, compact: false };
   try {
-    return Object.assign({ palette: "teal", motion: true, compact: false }, JSON.parse(localStorage.getItem("sloty67_theme") || "{}"));
-  } catch {
-    return { palette: "teal", motion: true, compact: false };
-  }
+    Object.assign(base, JSON.parse(localStorage.getItem("sloty67_theme") || "{}"));
+  } catch {}
+  // Styles removed in the redesign fall back to the default.
+  if (!PALETTES.some((p) => p.id === base.palette)) base.palette = "table";
+  return base;
 })();
 
 function saveThemePrefs() {
@@ -120,26 +128,16 @@ function saveThemePrefs() {
 
 function applyTheme() {
   const h = document.documentElement;
-  if (themePrefs.palette && themePrefs.palette !== "teal") h.dataset.theme = themePrefs.palette;
-  else delete h.dataset.theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themePrefs.palette === "light" ? "#f3f7f6" : "#0b1115");
+  h.dataset.theme = themePrefs.palette;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PALETTES.find((p) => p.id === themePrefs.palette).bg);
   h.dataset.motion = themePrefs.motion ? "on" : "off";
   if (document.body) document.body.classList.toggle("compact", !!themePrefs.compact);
 }
 
-const PALETTES = [
-  { id: "teal", name: "Мята", dots: ["#72e9b5", "#163d35", "#0b1115"] },
-  { id: "light", name: "Светлая", dots: ["#067a59", "#c5eedf", "#f4f8f6"] },
-  { id: "forest", name: "Неоновый лес", dots: ["#9fe8b1", "#1e5b33", "#bdf5cb"] },
-  { id: "violet", name: "Фиолет", dots: ["#d0bcff", "#4f378b", "#eaddff"] },
-  { id: "sunset", name: "Закат", dots: ["#ffb59a", "#8c2e12", "#ffdbcd"] },
-  { id: "mono", name: "Монохром", dots: ["#d7dee8", "#3e4c5e", "#e2e9f2"] },
-];
-
 function openThemeSheet() {
   openSheet(
     "Оформление",
-    `<p class="sheet-note" style="margin-top:0">Цвета интерфейса. Шрифт и звуки отдельно в профиле.</p>
+    `<p class="sheet-note" style="margin-top:0">Стиль всего приложения. Звуки и вибрация настраиваются в профиле.</p>
     <div class="theme-list">${PALETTES.map(
       (pal) =>
         `<button type="button" class="theme-opt${themePrefs.palette === pal.id ? " on" : ""}" data-palette="${pal.id}"><span class="theme-dots">${pal.dots.map((c) => `<i style="background:${c}"></i>`).join("")}</span><span class="theme-name">${pal.name}</span>${themePrefs.palette === pal.id ? '<span class="theme-check">✓</span>' : ""}</button>`
