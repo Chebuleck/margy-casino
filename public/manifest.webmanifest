@@ -4,8 +4,8 @@
   "description": "Фишки, столы и прозрачная математика на Margy ID",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0e1b18",
-  "theme_color": "#0e1b18",
+  "background_color": "#0b2a22",
+  "theme_color": "#0b2a22",
   "icons": [
     {
       "src": "/icon-192.png",
