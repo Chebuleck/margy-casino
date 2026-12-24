@@ -7,6 +7,7 @@ import { handleAdminPanel, handleAdminAction } from "./admin.js";
 import { INSTANT_GAMES } from "./instant.js";
 import { ensureSchema } from "./db.js";
 import { handleStats } from "./stats.js";
+import { handleQuests, handleQuestClaim, handleChatUnread, handleRainClaim } from "./extras.js";
 import { handleChatList, handleChatSend, handleChatReact, handleChatDelete, handleChatModerate } from "./chat.js";
 import { handleCicadaState, handleCicadaAnswer } from "./cicada.js";
 import { handleChessState, handleChessNew, handleChessMove, handleChessBot, handleChessResign, handleChessPrizes, handleChessDecide } from "./challenge.js";
@@ -75,6 +76,10 @@ async function route(request, env) {
 
     if (path === "/api/state" && method === "GET") return json(await handleState(env, user));
     if (path === "/api/stats" && method === "GET") return json(await handleStats(env, user));
+    if (path === "/api/quests" && method === "GET") return json(await handleQuests(env, user));
+    if (path === "/api/quests/claim" && method === "POST") return json(await handleQuestClaim(env, user, body));
+    if (path === "/api/chat/unread" && method === "GET") return json(await handleChatUnread(env, user, url));
+    if (path === "/api/chat/claim" && method === "POST") return json(await handleRainClaim(env, user, body));
     if (path === "/api/chat" && method === "GET") return json(await handleChatList(env, user));
     if (path === "/api/chat" && method === "POST") return json(await handleChatSend(env, user, body));
     if (path === "/api/chat/react" && method === "POST") return json(await handleChatReact(env, user, body));

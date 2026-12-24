@@ -482,3 +482,27 @@ body.challenge #tab-games>:not(#challenge){display:none!important}
 .chat-actions button{min-height:46px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:600}
 .chat-duel-form{display:grid;gap:12px}.chat-duel-form label{display:grid;gap:4px;font-size:13px}
 .chat-duel-form select,.chat-duel-form input{height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit}
+
+/* Chess duel */
+#pvp-body .chess-board{align-self:center;margin:0 auto}
+.duel-actions{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap}
+.duel-actions button{min-height:44px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;font-weight:700}
+.duel-actions .promo{width:52px;height:52px;padding:4px;background:#e9e3f7}
+
+/* Quests, unread marker, awards */
+.quests{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:0 14px;margin-bottom:12px}
+.quests summary{min-height:48px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}
+.quests summary em{margin-left:auto;font-style:normal;font-size:12px;color:#06301f;background:#72e9b5;border-radius:999px;padding:3px 10px}
+.quest{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.quest span{display:block;font-size:14px}.quest small{color:var(--muted);font-size:12px}
+.quest i{font-style:normal;font-size:12px;color:var(--muted)}
+.quest button{border:0;border-radius:12px;padding:10px 14px;font:inherit;font-weight:800;background:#72e9b5;color:#06301f}
+.quest button:disabled{opacity:.35}
+body.challenge #quests{display:none}
+.navbtn{position:relative}
+.navbtn.unread::after{content:"";position:absolute;top:8px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:#ff6b7a}
+.awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;margin:12px 0}
+.award{display:grid;gap:2px;justify-items:center;text-align:center;padding:10px 6px;border-radius:14px;border:1px dashed var(--line);color:var(--muted)}
+.award b{font-size:22px}.award small{font-size:11px}
+.award.got{border:1px solid #ffc05388;color:inherit}.award.got b{color:#ffc053}
+.chat-duel-form h3{margin:8px 0 0}
