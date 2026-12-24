@@ -4,8 +4,9 @@ import { floatStream, sha256Hex, randomHex } from "./fair.js";
 import { hourlyWithdrawFeeBps } from "./fees.js";
 import { createDurakGame, durakPlay, durakBita, durakTake, durakLegalMoves, durakTimeout, playDiceDuel, playWar, resolveCoinflip } from "./pvp.js";
 import { randomId } from "./crypto.js";
+import { createChessDuel, chessDuelAct, chessDuelTimeout, chessDuelView, CHESS_MOVE_SECONDS } from "./pvp-chess.js";
 
-export const PVP_GAMES = ["coinflip", "dice", "war", "durak"];
+export const PVP_GAMES = ["coinflip", "dice", "war", "durak", "chess"];
 export const PVP_MOVE_SECONDS = 30;
 
 // PvP rake = the same dynamic hourly commission as withdrawals (2–10%),
@@ -146,13 +147,16 @@ export function pvpParseState(match) {
   try { return JSON.parse(match.state_json || "{}"); } catch { return {}; }
 }
 
+const moveSeconds = (game) => (game === "chess" ? CHESS_MOVE_SECONDS : PVP_MOVE_SECONDS);
+
 export async function pvpApplyTimeouts(env, match) {
   let current = match;
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!current || current.status !== "active" || current.game !== "durak") return current;
+    if (!current || current.status !== "active" || !["durak", "chess"].includes(current.game)) return current;
     const st = pvpParseState(current);
     if (st.finished || !st.deadline || nowSec() <= st.deadline) return current;
-    durakTimeout(st);
+    if (current.game === "chess") chessDuelTimeout(st);
+    else durakTimeout(st);
     if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
     if (await pvpCasState(env, current, JSON.stringify(st))) {
       if (st.finished) {
@@ -172,7 +176,7 @@ export async function pvpApplyTimeouts(env, match) {
 }
 
 export async function pvpCronDurakSweep(env) {
-  const rows = await q.all(env.DB, "SELECT id FROM pvp_matches WHERE status = 'active' AND game = 'durak' LIMIT 50");
+  const rows = await q.all(env.DB, "SELECT id FROM pvp_matches WHERE status = 'active' AND game IN ('durak', 'chess') LIMIT 50");
   for (const r of rows.results || []) {
     const m = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", r.id);
     if (m) await pvpApplyTimeouts(env, m).catch(() => {});
@@ -237,7 +241,8 @@ export async function pvpView(env, match, viewer) {
     finishedAt: match.finished_at || 0,
     seedHash: match.server_seed_hash || "",
     serverSeed: finished ? match.server_seed || "" : "",
-    state: match.game === "durak" ? pvpDurakView(st, viewer.id, finished, isParticipant) : st,
+    state: match.game === "durak" ? pvpDurakView(st, viewer.id, finished, isParticipant)
+      : match.game === "chess" ? chessDuelView(st, viewer.id, finished) : st,
   };
 }
 
@@ -502,6 +507,10 @@ export async function handlePvpJoin(env, user, id) {
       const st = createDurakGame({ creatorId: match.creator_id, joinerId: user.id, rng: pvpFloatIter(floats) });
       st.deadline = nowSec() + PVP_MOVE_SECONDS;
       if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
+    } else if (match.game === "chess") {
+      const [coin] = await floatStream(seed, `${id}:chess`, 0, 1);
+      const st = createChessDuel(match.creator_id, user.id, coin < 0.5);
+      if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
     }
   } catch (e) {
     const cancelUpd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'active'", nowSec(), id).catch(() => null);
@@ -528,7 +537,7 @@ export async function handlePvpCancel(env, user, id) {
 export async function handlePvpMove(env, user, id, body) {
   let match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);
   if (!match) throw new HttpError("Матч не найден", 404);
-  if (match.game !== "durak") throw new HttpError("В этой игре ходы не нужны", 400);
+  if (!["durak", "chess"].includes(match.game)) throw new HttpError("В этой игре ходы не нужны", 400);
   if (match.status !== "active") throw new HttpError("Матч не идёт", 400);
   const isPart = String(user.id) === String(match.creator_id) || String(user.id) === String(match.joiner_id);
   if (!isPart) throw new HttpError("Вы не участник матча", 403);
@@ -538,14 +547,15 @@ export async function handlePvpMove(env, user, id, body) {
     if (!match || match.status !== "active") throw new HttpError("Матч завершён", 400);
     const st = pvpParseState(match);
     try {
-      if (action === "play") durakPlay(st, user.id, String(body.card || ""));
+      if (match.game === "chess") chessDuelAct(st, user.id, action, String(body.move || ""));
+      else if (action === "play") durakPlay(st, user.id, String(body.card || ""));
       else if (action === "bita") durakBita(st, user.id);
       else if (action === "take") durakTake(st, user.id);
       else throw new Error("Неизвестное действие");
     } catch (e) {
       throw new HttpError(e.message || "Недопустимый ход", 400);
     }
-    if (!st.finished) st.deadline = nowSec() + PVP_MOVE_SECONDS;
+    if (!st.finished) st.deadline = nowSec() + moveSeconds(match.game);
     if (await pvpCasState(env, match, JSON.stringify(st))) {
       if (st.finished) await pvpSettle(env, match, st.winnerId);
       match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);

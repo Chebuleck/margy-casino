@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css?v=aa358b93">
-<link rel="stylesheet" href="/clover.css?v=601c71b2">
+<link rel="stylesheet" href="/clover.css?v=97d45337">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -113,6 +113,7 @@
         <button type="button" class="limit-link" id="limit-link" hidden><span>Лимит на сегодня</span><strong id="remaining-limit"></strong><progress id="remaining-bar" aria-label="Остаток дневного лимита"></progress></button>
       </div>
       <div class="pause-banner" id="pause-banner" hidden></div>
+      <details id="quests" class="quests" hidden><summary></summary><div id="quest-list"></div></details>
       <div id="challenge" hidden></div>
       <div class="games-head">
         <h2 class="section-title">Игры</h2>
@@ -171,6 +172,7 @@
           <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="coinflip">Монетка</button>
           <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="dice">Кубик</button>
           <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="war">Война</button>
+          <button type="button" class="chipbtn pvp-game-chip" data-pvp-game="chess">Шахматы</button>
         </div>
         <div class="pvp-choice-row" id="pvp-choice-row" hidden>
           <span style="color:var(--muted);font-size:12px">Твоя сторона:</span>
@@ -233,6 +235,7 @@
           <div class="profile-cosmetics" id="profile-cosmetics" hidden></div>
         </div>
       </div>
+      <div id="profile-awards" class="awards"></div>
       <div class="profile-stats">
         <div class="profile-stat"><span>Фишки в казино</span><b id="profile-chips">0</b><div class="bonus-line" id="profile-bonus">67-фишки: 0</div></div>
         <div class="profile-stat"><span>Коины в кошельке</span><b id="profile-coins">0</b></div>
@@ -440,7 +443,7 @@
 </div>
 
 <script src="/md.js?v=ba9f1052"></script>
-<script src="/js/core.js?v=8054c2cc"></script>
+<script src="/js/core.js?v=2703b046"></script>
 <script src="/js/games.js?v=2ff81c26"></script>
 <script src="/js/games-dice.js?v=3961398c"></script>
 <script src="/js/games-crash.js?v=218c0722"></script>
@@ -451,12 +454,14 @@
 <script src="/js/games-roulette.js?v=abcbc223"></script>
 <script src="/js/wallet.js?v=fed7ed8f"></script>
 <script src="/js/lobby.js?v=da3a92d8"></script>
-<script src="/js/social.js?v=2c32e590"></script>
+<script src="/js/social.js?v=2496d562"></script>
 <script src="/js/profile.js?v=7f049ee4"></script>
 <script src="/js/admin.js?v=91f00f9d"></script>
 <script src="/js/challenge.js?v=7c98361b"></script>
 <script src="/js/cicada.js?v=2adc6268"></script>
-<script src="/js/chat.js?v=6cb8aa8a"></script>
+<script src="/js/chat.js?v=1ee536b3"></script>
+<script src="/js/duel-chess.js?v=6d6bcd4b"></script>
+<script src="/js/extras.js?v=2c0f1875"></script>
 <script src="/js/init.js?v=9bd12155"></script>
 </body>
 </html>

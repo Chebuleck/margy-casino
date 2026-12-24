@@ -41,6 +41,13 @@ function chatDuel(m) {
   return `<div class="chat-duel ${d.status}"><div><b>Вызов: ${escapeHtml(PVP_GAME_NAMES[d.game] || d.game)}</b><small>Ставка ${fmt(d.bet)}${side}</small><small>${escapeHtml(status)}</small></div>${action}</div>`;
 }
 
+function chatRain(m) {
+  const r = m.rain;
+  if (!r) return "";
+  const state = r.taken ? "Твоя доля получена" : r.open ? `Осталось мест: ${r.left} из ${r.slots}` : "Дождь закончился";
+  return `<div class="chat-duel${r.open ? "" : " finished"}"><div><b>Дождь: по ${fmt(r.share)} бонусных</b><small>${state}</small></div>${r.canClaim ? `<button type="button" data-rain="${escapeAttr(r.id)}">Забрать</button>` : ""}</div>`;
+}
+
 function renderChat(toBottom) {
   const data = chat.data;
   $("#chat-online").textContent = `онлайн: ${data.online}`;
@@ -55,6 +62,7 @@ function renderChat(toBottom) {
   const stick = toBottom || list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const top = list.scrollTop;
   const me = "@" + data.me.toLowerCase();
+  if (data.messages.length) markChatSeen(data.messages[data.messages.length - 1].id);
   list.innerHTML = data.messages.length ? data.messages.map((m) => {
     if (m.kind === "news") {
       return `<div class="chat-news" data-msg="${m.id}"><b>${escapeHtml(m.author.name)}</b> ${escapeHtml(m.text)}</div>`;
@@ -65,7 +73,7 @@ function renderChat(toBottom) {
       <div class="chat-bubble">
         <div class="chat-meta"><b>${escapeHtml(m.author.name)}</b>${chatBadges(m.author)}<time>${timeText(m.at)}</time>
           <button type="button" class="chat-more" data-more="${m.id}" aria-label="Действия с сообщением">···</button></div>
-        ${m.kind === "duel" ? chatDuel(m) : `<div class="chat-text">${escapeHtml(m.text)}</div>`}
+        ${m.kind === "rain" ? chatRain(m) : m.kind === "duel" ? chatDuel(m) : `<div class="chat-text">${escapeHtml(m.text)}</div>`}
         ${m.reactions.length ? `<div class="chat-reacts">${m.reactions.map((r) => `<button type="button" class="${r.mine ? "on" : ""}" data-react="${m.id}" data-emoji="${escapeAttr(r.emoji)}">${r.emoji} ${r.count}</button>`).join("")}</div>` : ""}
       </div></div>`;
   }).join("") : '<p class="pvp-empty">Пока тихо. Напиши первым.</p>';
@@ -121,7 +129,17 @@ function chatDuelSheet() {
       <label>Ставка в фишках<input name="bet" type="number" inputmode="numeric" min="${cfg.minBet}" max="${cfg.maxBet}" value="${Math.min(cfg.maxBet, Math.max(cfg.minBet, 25))}" required></label>
       <p class="sheet-note">Ставка списывается сразу. Если за 10 минут никто не примет, она вернётся. С банка удерживается комиссия, как в «Арене».</p>
       <button type="submit">Отправить в чат</button>
-    </form>`);
+    </form>
+    ${chat.data?.admin ? `<form id="chat-rain-form" class="chat-duel-form"><h3>Дождь</h3>
+      <label>Всего бонусных фишек<input name="total" type="number" min="1" max="1000" value="100" required></label>
+      <label>Сколько человек успеет<input name="slots" type="number" min="1" max="50" value="5" required></label>
+      <button type="submit">Пролить</button></form>` : ""}`);
+  $("#chat-rain-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const rain = { total: Number(event.target.total.value), slots: Number(event.target.slots.value) };
+    closeSheet();
+    chatPost("/api/chat", { rain });
+  });
   const form = $("#chat-duel-form");
   form.game.addEventListener("change", () => { $("#chat-side").hidden = form.game.value !== "coinflip"; });
   form.game.dispatchEvent(new Event("change"));
@@ -159,6 +177,7 @@ $("#chat-list").addEventListener("click", async (event) => {
   else if (d.profile) openPlayerProfile(d.profile);
   else if (d.react) chatPost("/api/chat/react", { id: Number(d.react), emoji: d.emoji });
   else if (d.watch) openPvp(d.watch);
+  else if (d.rain) { if (await chatPost("/api/chat/claim", { id: d.rain })) refreshStateOnly(); }
   else if (d.join) {
     try {
       await api(`/api/pvp/${encodeURIComponent(d.join)}/join`, {}, "POST");

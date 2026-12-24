@@ -1,6 +1,7 @@
 // Общий чат. Duel invitations are ordinary PvP matches, so stakes, limits and
 // commission are handled by pvp-handlers.js.
 import { q, config, nowSec, HttpError, enforceRate, isAdmin, requireAdmin, auditAdmin } from "./core.js";
+import { createRain } from "./extras.js";
 import { handlePvpCreate, pvpCleanupExpired } from "./pvp-handlers.js";
 
 export const CHAT_REACTIONS = ["👍", "🔥", "😂", "😢", "🍀"];
@@ -41,13 +42,18 @@ export async function handleChatList(env, user) {
   const rows = (await q.all(
     env.DB,
     `SELECT m.*, u.nickname, u.handle, u.avatar, u.margy_uid, c.badge_at, v.at AS illuminat_at,
-            p.game, p.bet, p.status AS duel_status, p.winner_id, p.creator_id, p.joiner_id, p.state_json
+            p.game, p.bet, p.status AS duel_status, p.winner_id, p.creator_id, p.joiner_id, p.state_json,
+            r.share, r.slots, r.expires_at AS rain_until,
+            (SELECT COUNT(*) FROM chat_rain_claims x WHERE x.rain_id = r.id) AS rain_taken,
+            EXISTS (SELECT 1 FROM chat_rain_claims x WHERE x.rain_id = r.id AND x.user_id = ?) AS rain_mine
      FROM chat_messages m
      JOIN users u ON u.id = m.user_id
      LEFT JOIN chess_rewards c ON c.user_id = m.user_id
      LEFT JOIN cicada_winner v ON v.user_id = m.user_id
      LEFT JOIN pvp_matches p ON m.kind = 'duel' AND p.id = m.ref
-     WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT ${PAGE}`
+     LEFT JOIN chat_rains r ON m.kind = 'rain' AND r.id = m.ref
+     WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT ${PAGE}`,
+    user.id
   )).results || [];
   rows.reverse();
 
@@ -100,6 +106,11 @@ export async function handleChatList(env, user) {
         playing: r.creator_id === user.id || r.joiner_id === user.id,
       };
     }
+    if (r.kind === "rain" && r.share) {
+      const left = Math.max(0, r.slots - r.rain_taken);
+      const open = left > 0 && r.rain_until > nowSec();
+      message.rain = { id: r.ref, share: r.share, slots: r.slots, left, open, taken: !!r.rain_mine, canClaim: open && !r.rain_mine && !isAdmin(env, user) };
+    }
     return message;
   });
 
@@ -123,6 +134,8 @@ export async function handleChatSend(env, user, body) {
   await assertNotMuted(env, user);
   await enforceRate(env, "chat:" + user.id, 12, 60);
   const t = nowSec();
+
+  if (body.rain) return createRain(env, user, body.rain);
 
   if (body.duel) {
     const match = await handlePvpCreate(env, user, body.duel);

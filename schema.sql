@@ -237,3 +237,5 @@ CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, id);
 CREATE TABLE IF NOT EXISTS chat_reactions (message_id INTEGER NOT NULL, user_id TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY (message_id, user_id, emoji));
 CREATE TABLE IF NOT EXISTS chat_users (user_id TEXT PRIMARY KEY, seen_at INTEGER NOT NULL DEFAULT 0, muted_until INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS chat_pin (id INTEGER PRIMARY KEY CHECK (id = 1), message_id INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_rains (id TEXT PRIMARY KEY, share INTEGER NOT NULL, slots INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_rain_claims (rain_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (rain_id, user_id));

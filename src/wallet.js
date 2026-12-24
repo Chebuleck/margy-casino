@@ -1,4 +1,5 @@
 import { q, config, nowSec, dayKey, json, HttpError, ensureWallet, appRow, fairFor, sanitizeRound, isAdmin } from "./core.js";
+import { awardsOf } from "./extras.js";
 import { randomId, encryptToken, decryptToken } from "./crypto.js";
 import { sha256Hex, randomHex, floatStream } from "./fair.js";
 import { hourlyWithdrawFeeBps, feeRefreshAt } from "./fees.js";
@@ -768,6 +769,7 @@ export async function handlePublicProfile(env, user, url) {
       frame: parseJson(target.frame_json, null),
       font: parseJson(target.font_json, null),
       admin: isAdmin(env, target),
+      awards: await awardsOf(env, target.id),
       joinedAt: target.created_at,
       stats: {
         wagered: totals.wagered,

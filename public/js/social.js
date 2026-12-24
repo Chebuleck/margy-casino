@@ -25,6 +25,7 @@ async function openPlayerProfile(id) {
           ${p.admin ? `<button class="creator-crown" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}
         </div>
       </div>
+      ${awardsHtml(p.awards)}
       ${badgesChips ? `<div class="profile-badges mt14">${badgesChips}</div>` : ""}
       <div class="stat-grid mt14">
         <div class="stat"><div class="k">Оборот всего</div><div class="v">${fmt(p.stats.wagered)} M</div></div>
@@ -85,7 +86,7 @@ function renderLeaderboard() {
 }
 
 // ---------- PvP arena (1v1 duels) ----------
-const PVP_GAME_NAMES = { durak: "Дурак", coinflip: "Монетка", dice: "Кубик", war: "Война" };
+const PVP_GAME_NAMES = { durak: "Дурак", coinflip: "Монетка", dice: "Кубик", war: "Война", chess: "Шахматы" };
 
 const pvpUi = { game: "durak", choice: "heads", matchId: null, timer: null, lastJson: "" };
 
@@ -369,6 +370,8 @@ function renderPvp(view) {
       <div class="dur-actions"><md-outlined-button class="btn btn-outline btn-sm" data-pvp-cancel="${escapeAttr(view.id)}">Отменить вызов</md-outlined-button></div>`;
   } else if (view.game === "durak") {
     html += renderDurak(view, opp);
+  } else if (view.game === "chess" && view.state.fen) {
+    html += renderChessDuel(view);
   } else if (view.status === "finished") {
     html += renderInstantResult(view);
   } else {
