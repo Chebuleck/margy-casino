@@ -331,3 +331,15 @@ test("polling slows down when nothing happens",()=>{
   vm.runInContext(read("js/social.js")+"\npvpUi.changedAt=1e6;",arena);
   assert.deepEqual([1e6+1000,1e6+30000,1e6+120000].map(t=>arena.pvpDelay(t)),[1500,3000,5000]);
 });
+
+test("board moves: castling, en passant, promotion and piece matching",()=>{
+  const ctx=vm.createContext({});
+  vm.runInContext(read("js/board.js"),ctx);
+  const plain=o=>JSON.parse(JSON.stringify(o));
+  assert.deepEqual(plain(ctx.applyUci({e1:"K",h1:"R"},"e1g1")),{g1:"K",f1:"R"});
+  assert.deepEqual(plain(ctx.applyUci({e5:"P",d5:"p"},"e5d6")),{d6:"P"});
+  assert.deepEqual(plain(ctx.applyUci({a7:"P",b8:"n"},"a7b8q")),{b8:"Q"});
+  // a capture keeps the mover and drops the taken piece
+  const r=ctx.matchPieces([{sq:"d1",type:"Q"},{sq:"d8",type:"q"}],{d8:"Q"},"d1d8");
+  assert.equal(r.keep[0][0].sq,"d1"); assert.equal(r.keep[0][1].sq,"d8"); assert.equal(r.gone[0].type,"q"); assert.equal(r.born.length,0);
+});

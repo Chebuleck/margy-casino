@@ -92,3 +92,6 @@ html[data-holiday] .chat-duel.rain b::before{content:"❄ ";color:#bfe4ff}
 .tour{margin:0 0 12px}
 .tour dt{font-family:var(--font-head);font-size:14px;color:var(--primary);margin-top:14px}
 .tour dd{margin:4px 0 0;font-size:14px;line-height:1.45}
+
+html[data-theme="calm"] .chess-board{--sq-light:#dfe6e3;--sq-dark:#5f8076}
+html[data-theme="toon"] .chess-board{--sq-light:#e8fbf0;--sq-dark:#4fae86}
