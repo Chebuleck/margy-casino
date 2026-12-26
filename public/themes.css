@@ -78,11 +78,7 @@ html[data-theme] .quests{border-radius:var(--curve);margin-top:12px}
 html[data-holiday] .ny-hat{display:inline}
 .brand{position:relative}
 html[data-holiday] .ny-cap{display:block;position:absolute;left:5px;top:-4px;width:30px;height:17px;transform:rotate(12deg);pointer-events:none}
-.snow{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
-.snow i{position:absolute;top:-10px;border-radius:50%;background:#fff;animation:snowfall linear infinite}
-@keyframes snowfall{to{transform:translate3d(24px,104vh,0)}}
-html[data-motion="off"] .snow{display:none}
-@media(prefers-reduced-motion:reduce){.snow{display:none}}
+.snow{position:fixed;inset:0;width:100%;height:100%;z-index:60;pointer-events:none}
 .holiday{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border-radius:var(--curve);border:1px solid var(--primary);background:var(--surface)}
 .holiday[hidden]{display:none}
 .holiday b{display:block;font-family:var(--font-head);font-size:15px}.holiday small{color:var(--muted);font-size:12px}
@@ -92,13 +88,3 @@ html[data-holiday] .chat-duel.rain{border-color:#bfe4ff;background:linear-gradie
 html[data-holiday] .chat-duel.rain b::before{content:"❄ ";color:#bfe4ff}
 .quest-lock{margin:0 0 10px;font-size:12px;line-height:1.45;color:var(--muted)}
 .awards:has(>:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
-
-/* snow lying on the bottom panel */
-.bottomnav .navpill{position:relative}
-.snowcap{position:absolute;left:16px;right:16px;bottom:calc(100% - 4px);height:18px;pointer-events:none;transform-origin:bottom;animation:snowsettle 20s ease-out both}
-.snowcap i,.snow-fall{display:block;position:absolute;background:linear-gradient(#fff,#cfe6f5);border-radius:50% 50% 45% 45%/75% 75% 30% 30%}
-.snowcap i{bottom:0;margin-left:-3px}
-.snow-fall{position:fixed;z-index:61;pointer-events:none}
-@keyframes snowsettle{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-html[data-motion="off"] .snowcap{display:none}
-@media(prefers-reduced-motion:reduce){.snowcap{display:none}}
