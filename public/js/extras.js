@@ -98,11 +98,30 @@ $("#holiday-claim").addEventListener("click", async (event) => {
   button.disabled = false;
 });
 
-// first look once the player is signed in, then quietly every half minute
+const TOUR = [
+  ["Игры", "Начни с «Демо» вверху экрана: фишки там бесплатные."],
+  ["Вызов", "Нажми на надпись «Clover» вверху: там шахматы против маскота."],
+  ["Арена и чат", "Дуэли с игроками, в том числе шахматы. Бросить вызов можно прямо из чата."],
+  ["Дождь", "Иногда в чате раздают бонусные фишки. Кто успел нажать «Забрать», тот получил."],
+  ["Бонусы", "Задания дня и «дождь» открываются аккаунтам старше 2 дней после 10 раундов на настоящие фишки."],
+];
+
+function openTour() {
+  openSheet("Что тут есть", `<dl class="tour">${TOUR.map(([name, text]) => `<dt>${name}</dt><dd>${text}</dd>`).join("")}</dl>
+    <p class="sheet-note">Открыть это снова можно в «Профиле».</p>`);
+}
+
+$("#open-tour").addEventListener("click", openTour);
+// runs after init.js has closed the welcome card
+document.addEventListener("click", (event) => {
+  if (event.target.closest?.("#welcome-accept")) openTour();
+});
+
+// first look once the player is signed in, then quietly every minute
 const extrasStart = setInterval(() => {
   if (!S.data) return;
   clearInterval(extrasStart);
   loadQuests();
   checkUnread();
 }, 1000);
-setInterval(checkUnread, 30000);
+setInterval(checkUnread, 60000);

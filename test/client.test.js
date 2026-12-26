@@ -321,3 +321,13 @@ test("Blackjack restores the hand and offers double only on two cards with enoug
   S.data.demoMode=true;
   assert.equal(ctx.restoreHand("blackjack",hand),null);
 });
+
+test("polling slows down when nothing happens",()=>{
+  const ctx=vm.createContext({document:{addEventListener(){}}});
+  const src=read("js/chat.js");
+  vm.runInContext(src.slice(0,src.indexOf("async function loadChat"))+"\nchat.activeAt=1e6; chat.touchedAt=1e6;",ctx);
+  assert.deepEqual([1e6+1000,1e6+90000,1e6+200000,1e6+400000].map(t=>ctx.chatDelay(t)),[4000,8000,15000,60000]);
+  const arena=vm.createContext({});
+  vm.runInContext(read("js/social.js")+"\npvpUi.changedAt=1e6;",arena);
+  assert.deepEqual([1e6+1000,1e6+30000,1e6+120000].map(t=>arena.pvpDelay(t)),[1500,3000,5000]);
+});
