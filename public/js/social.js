@@ -79,7 +79,7 @@ function renderLeaderboard() {
         const ava = /^https?:\/\//.test(row.avatar || "")
           ? `<img src="${escapeAttr(row.avatar)}" alt="" loading="lazy">`
           : `<svg><use href="#i-user"/></svg>`;
-        return `<div class="lb-row${row.me ? " me" : ""}" data-player="${escapeAttr(row.id || "")}" role="button" tabindex="0"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name${row.admin ? " grad-name" : ""}">${name}${row.grandmaster ? '<em class="gm-badge">Грандмастер</em>' : ""}${row.illuminat ? '<em class="gm-badge il-badge">Иллюминат</em>' : ""}<small>${fmt(row.wagered)} M оборота</small></span>${row.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<b class="lb-won">+${fmt(row.won)}</b></div>`;
+        return `<div class="lb-row${row.me ? " me" : ""}" data-player="${escapeAttr(row.id || "")}" role="button" tabindex="0"><span class="lb-rank">${index + 1}</span><span class="lb-ava">${ava}</span><span class="lb-name${row.admin ? " grad-name" : ""}">${name}${row.grandmaster ? '<em class="gm-badge">Грандмастер</em>' : ""}${row.illuminat ? '<em class="gm-badge il-badge">Иллюминат</em>' : ""}${row.newYear ? '<em class="gm-badge ny-badge">2027</em>' : ""}<small>${fmt(row.wagered)} M оборота</small></span>${row.admin ? `<button class="creator-crown creator-crown-sm" data-creator="1" aria-label="Создатель лудика" title="Создатель лудика"><svg><use href="#i-crown"/></svg></button>` : ""}<b class="lb-won">+${fmt(row.won)}</b></div>`;
       })
       .join("") + mine;
   $$(".lb-ava img", box).forEach((img) => img.addEventListener("error", () => img.remove()));

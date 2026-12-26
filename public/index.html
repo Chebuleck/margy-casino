@@ -9,7 +9,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css?v=b0eca09c">
 <link rel="stylesheet" href="/clover.css?v=96a97e92">
-<link rel="stylesheet" href="/themes.css?v=ff613c19">
+<link rel="stylesheet" href="/themes.css?v=2b9a76c1">
 </head>
 <body>
 <svg class="sprite" aria-hidden="true">
@@ -90,6 +90,7 @@
 <div id="app" class="app" hidden>
   <header class="topbar">
     <button type="button" class="brand" id="brand-switch" aria-pressed="false" aria-label="Clover: переключить режим «Вызов»">
+      <svg class="ny-cap" viewBox="30 0 76 44" aria-hidden="true"><path d="M42 36Q52 2 76 6Q94 10 98 28Q86 18 78 22Q80 30 80 36Z" fill="#e2475a"/><rect x="36" y="31" width="50" height="11" rx="5.5" fill="#fff"/><circle cx="97" cy="29" r="7" fill="#fff"/></svg>
       <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M228 120c0 22.63-6 36.72-17.93 41.87a27.3 27.3 0 0 1-11 2.13a41.8 41.8 0 0 1-8.4-.93a4.05 4.05 0 0 1-2.52-1.64a368.5 368.5 0 0 0-47.75-55.26a8 8 0 0 0-11 11.62c14.84 13.91 64.13 63.49 78.32 120.27a8 8 0 0 1-5.82 9.7a8 8 0 0 1-1.9.24a8 8 0 0 1-7.75-6.06c-4.12-16.47-11.65-32.48-20.46-47.09a25.9 25.9 0 0 1-1.9 7.21C164.72 214 150.63 220 128 220s-36.72-6-41.88-17.94c-5.45-12.58-.39-30.82 15-54.21c.68-1 1.36-2 2-3l-3 2C82.84 158.27 68.35 164 56.89 164a27.3 27.3 0 0 1-11-2.13C34 156.72 28 142.63 28 120s6-36.72 17.93-41.88c12.59-5.45 30.83-.39 54.22 15l3 2l-2-3c-15.41-23.39-20.47-41.63-15-54.22C91.28 26 105.37 20 128 20s36.72 6 41.88 17.93c5.45 12.59.39 30.83-15 54.22q-1 1.53-2 3l3-2c23.39-15.41 41.63-20.47 54.22-15C222 83.28 228 97.37 228 120" fill="currentColor"/></svg>
       <span>Clover<small id="brand-mode" hidden>Вызов</small></span>
     </button>
@@ -114,6 +115,7 @@
         <button type="button" class="limit-link" id="limit-link" hidden><span>Лимит на сегодня</span><strong id="remaining-limit"></strong><progress id="remaining-bar" aria-label="Остаток дневного лимита"></progress></button>
       </div>
       <div class="pause-banner" id="pause-banner" hidden></div>
+      <div id="holiday" class="holiday" hidden><div><b>С наступающим!</b><small>Бейдж «2027» можно забрать только до 10 января</small></div><button type="button" id="holiday-claim">Забрать</button></div>
       <details id="quests" class="quests" hidden><summary></summary><div id="quest-list"></div></details>
       <div id="challenge" hidden></div>
       <div class="games-head">
@@ -455,14 +457,14 @@
 <script src="/js/games-roulette.js?v=abcbc223"></script>
 <script src="/js/wallet.js?v=fed7ed8f"></script>
 <script src="/js/lobby.js?v=da3a92d8"></script>
-<script src="/js/social.js?v=2496d562"></script>
+<script src="/js/social.js?v=0b2e13c0"></script>
 <script src="/js/profile.js?v=7f049ee4"></script>
 <script src="/js/admin.js?v=91f00f9d"></script>
-<script src="/js/challenge.js?v=7c98361b"></script>
+<script src="/js/challenge.js?v=a4a83987"></script>
 <script src="/js/cicada.js?v=2adc6268"></script>
-<script src="/js/chat.js?v=1ee536b3"></script>
+<script src="/js/chat.js?v=e22e8b19"></script>
 <script src="/js/duel-chess.js?v=6d6bcd4b"></script>
-<script src="/js/extras.js?v=2c0f1875"></script>
+<script src="/js/extras.js?v=3b88d48b"></script>
 <script src="/js/init.js?v=9bd12155"></script>
 </body>
 </html>

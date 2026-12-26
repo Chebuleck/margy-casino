@@ -49,7 +49,8 @@ function mascot(mood = "calm") {
     <circle cx="60" cy="61" r="27" fill="url(#${id}f)" stroke="#11715a" stroke-width="2"/>
     <g fill="#ff8da6" opacity=".55"><ellipse cx="40" cy="70" rx="5" ry="3.2"/><ellipse cx="80" cy="70" rx="5" ry="3.2"/></g>
     ${eye(48)}${eye(72)}<g class="pupils">${pupil(49)}${pupil(71)}</g>
-    <g fill="none" stroke="#0a3d2c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${face.brows}${face.mouth}</g></svg>`;
+    <g fill="none" stroke="#0a3d2c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${face.brows}${face.mouth}</g>
+    <g class="ny-hat"><path d="M42 36Q52 2 76 6Q94 10 98 28Q86 18 78 22Q80 30 80 36Z" fill="#e2475a" stroke="#8f1f31" stroke-width="2"/><rect x="36" y="31" width="50" height="11" rx="5.5" fill="#fff"/><circle cx="97" cy="29" r="7" fill="#fff"/></g></svg>`;
 }
 
 function say(mood, text) {

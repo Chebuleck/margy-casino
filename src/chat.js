@@ -41,7 +41,7 @@ export async function handleChatList(env, user) {
   const admins = config(env).adminUids;
   const rows = (await q.all(
     env.DB,
-    `SELECT m.*, u.nickname, u.handle, u.avatar, u.margy_uid, c.badge_at, v.at AS illuminat_at,
+    `SELECT m.*, u.nickname, u.handle, u.avatar, u.margy_uid, c.badge_at, v.at AS illuminat_at, h.at AS holiday_at,
             p.game, p.bet, p.status AS duel_status, p.winner_id, p.creator_id, p.joiner_id, p.state_json,
             r.share, r.slots, r.expires_at AS rain_until,
             (SELECT COUNT(*) FROM chat_rain_claims x WHERE x.rain_id = r.id) AS rain_taken,
@@ -50,6 +50,7 @@ export async function handleChatList(env, user) {
      JOIN users u ON u.id = m.user_id
      LEFT JOIN chess_rewards c ON c.user_id = m.user_id
      LEFT JOIN cicada_winner v ON v.user_id = m.user_id
+     LEFT JOIN holiday_badges h ON h.user_id = m.user_id
      LEFT JOIN pvp_matches p ON m.kind = 'duel' AND p.id = m.ref
      LEFT JOIN chat_rains r ON m.kind = 'rain' AND r.id = m.ref
      WHERE m.deleted = 0 ORDER BY m.id DESC LIMIT ${PAGE}`,
@@ -89,6 +90,7 @@ export async function handleChatList(env, user) {
         admin: admins.includes(String(r.margy_uid || "")),
         grandmaster: !!r.badge_at,
         illuminat: !!r.illuminat_at,
+        newYear: !!r.holiday_at,
       },
       reactions: Object.values(reactions[r.id] || {}),
     };
