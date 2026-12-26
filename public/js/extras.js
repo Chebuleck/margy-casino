@@ -3,7 +3,7 @@
 function awardsHtml(a) {
   if (!a) return "";
   const tile = (name, value, got) => `<div class="award${got ? " got" : ""}"><b>${value}</b><small>${name}</small></div>`;
-  return `<div class="awards">${tile("Грандмастер", a.grandmaster ? "♛" : "—", a.grandmaster)}${a.illuminat ? tile("Иллюминат", "◈", true) : ""}${
+  return `<div class="awards">${tile("Грандмастер", a.grandmaster ? "♛" : "—", a.grandmaster)}${a.illuminat ? tile("Иллюминат", "◈", true) : ""}${a.newYear ? tile("Бейдж «2027»", "❄", true) : ""}${
     tile("Побед в дуэлях", fmt(a.duelWins), a.duelWins > 0)}${tile("Из них в шахматах", fmt(a.chessWins), a.chessWins > 0)}</div>`;
 }
 
@@ -16,6 +16,26 @@ async function loadAwards() {
   } catch {}
 }
 
+// New Year: snow, hats and a badge. The server says when it is on.
+function setHoliday(holiday) {
+  const on = !!holiday?.on;
+  document.documentElement.toggleAttribute("data-holiday", on);
+  $("#holiday").hidden = !on || holiday.badge;
+  let snow = $(".snow");
+  if (!on) return snow?.remove();
+  if (snow) return;
+  snow = document.createElement("div");
+  snow.className = "snow";
+  snow.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 28; i++) {
+    const flake = document.createElement("i");
+    const size = 3 + Math.random() * 5;
+    flake.style.cssText = `left:${Math.random() * 100}%;width:${size}px;height:${size}px;opacity:${0.25 + Math.random() * 0.45};animation-duration:${9 + Math.random() * 12}s;animation-delay:${-Math.random() * 20}s`;
+    snow.append(flake);
+  }
+  document.body.append(snow);
+}
+
 async function loadQuests(data) {
   try {
     data ||= await api("/api/quests");
@@ -23,11 +43,15 @@ async function loadQuests(data) {
     return;
   }
   const box = $("#quests");
-  const ready = data.quests.filter((x) => !x.claimed && x.have >= x.need).length;
+  setHoliday(data.holiday);
+  const open = data.access.open;
+  const ready = open ? data.quests.filter((x) => !x.claimed && x.have >= x.need).length : 0;
   box.hidden = false;
   $("summary", box).innerHTML = `Задания на день <b>${data.quests.filter((x) => x.claimed).length}/${data.quests.length}</b>${ready ? `<em>забери награду</em>` : ""}`;
-  $("#quest-list").innerHTML = data.quests.map((x) => `<div class="quest"><div><span>${escapeHtml(x.title)}</span><small>+${x.reward} бонусных фишек${x.need > 1 ? `, ${x.have}/${x.need}` : ""}</small></div>${
-    x.claimed ? "<i>Получено</i>" : `<button type="button" data-quest="${escapeAttr(x.id)}" ${x.have < x.need ? "disabled" : ""}>Забрать</button>`}</div>`).join("");
+  const locked = open ? "" : `<p class="quest-lock">Бонусы открываются аккаунтам старше 2 дней после ${data.access.need} раундов на настоящие фишки.${
+    data.access.hoursLeft ? ` Осталось ждать: ${data.access.hoursLeft} ч.` : ""} Раунды: ${data.access.rounds}/${data.access.need}.</p>`;
+  $("#quest-list").innerHTML = locked + data.quests.map((x) => `<div class="quest"><div><span>${escapeHtml(x.title)}</span><small>+${x.reward} бонусных фишек${x.need > 1 ? `, ${x.have}/${x.need}` : ""}</small></div>${
+    x.claimed ? "<i>Получено</i>" : `<button type="button" data-quest="${escapeAttr(x.id)}" ${!open || x.have < x.need ? "disabled" : ""}>Забрать</button>`}</div>`).join("");
 }
 
 function setUnread(on) {
@@ -66,6 +90,19 @@ $("#quest-list").addEventListener("click", async (event) => {
     toast(error.message);
     loadQuests();
   }
+});
+
+$("#holiday-claim").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    setHoliday((await api("/api/holiday/claim", {}, "POST")).holiday);
+    buzz(40);
+    toast("Бейдж «2027» твой. С наступающим!");
+  } catch (error) {
+    toast(error.message);
+  }
+  button.disabled = false;
 });
 
 // first look once the player is signed in, then quietly every half minute

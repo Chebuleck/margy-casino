@@ -27,7 +27,8 @@ async function loadChat(toBottom = false) {
 function chatBadges(a) {
   return (a.admin ? '<em class="gm-badge admin-badge">Создатель</em>' : "") +
     (a.illuminat ? '<em class="gm-badge il-badge">Иллюминат</em>' : "") +
-    (a.grandmaster ? '<em class="gm-badge">Грандмастер</em>' : "");
+    (a.grandmaster ? '<em class="gm-badge">Грандмастер</em>' : "") +
+    (a.newYear ? '<em class="gm-badge ny-badge">2027</em>' : "");
 }
 
 function chatDuel(m) {
@@ -45,7 +46,7 @@ function chatRain(m) {
   const r = m.rain;
   if (!r) return "";
   const state = r.taken ? "Твоя доля получена" : r.open ? `Осталось мест: ${r.left} из ${r.slots}` : "Дождь закончился";
-  return `<div class="chat-duel${r.open ? "" : " finished"}"><div><b>Дождь: по ${fmt(r.share)} бонусных</b><small>${state}</small></div>${r.canClaim ? `<button type="button" data-rain="${escapeAttr(r.id)}">Забрать</button>` : ""}</div>`;
+  return `<div class="chat-duel rain${r.open ? "" : " finished"}"><div><b>Дождь: по ${fmt(r.share)} бонусных</b><small>${state}</small></div>${r.canClaim ? `<button type="button" data-rain="${escapeAttr(r.id)}">Забрать</button>` : ""}</div>`;
 }
 
 function renderChat(toBottom) {

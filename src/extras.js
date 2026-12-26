@@ -4,6 +4,7 @@
 // and limited: quests once a day per account, rain only from an admin with a cap.
 import { q, nowSec, dayKey, HttpError, ensureWallet, isAdmin, requireAdmin, auditAdmin } from "./core.js";
 import { randomId } from "./crypto.js";
+import { holidayState } from "./season.js";
 
 export const QUESTS = [
   { id: "games", title: "Сыграй в 3 разные игры (можно в демо)", reward: 3, need: 3,
@@ -15,6 +16,35 @@ export const QUESTS = [
 ];
 export const RAIN_MAX = 1000;
 export const RAIN_TTL = 600;
+
+// Bonus chips can turn into real ones, so a fresh account gets none: it has to
+// be a couple of days old AND have played with real chips. Waiting alone or a
+// burst of rounds alone would be too easy to farm.
+export const BONUS_MIN_AGE = 2 * 86400;
+export const BONUS_MIN_ROUNDS = 10;
+
+export async function bonusAccess(env, userId) {
+  const row = await q.one(
+    env.DB,
+    "SELECT created_at, " +
+      "(SELECT COUNT(*) FROM rounds WHERE user_id = users.id AND status = 'settled' AND demo = 0 AND bet > COALESCE(bonus_used, 0)) " +
+      "+ (SELECT COUNT(*) FROM pvp_matches WHERE (creator_id = users.id OR joiner_id = users.id) AND status = 'finished') AS rounds " +
+      "FROM users WHERE id = ?",
+    userId
+  );
+  const wait = Math.max(0, (row?.created_at || nowSec()) + BONUS_MIN_AGE - nowSec());
+  const rounds = Math.min(BONUS_MIN_ROUNDS, row?.rounds || 0);
+  return { open: wait === 0 && rounds >= BONUS_MIN_ROUNDS, hoursLeft: Math.ceil(wait / 3600), rounds, need: BONUS_MIN_ROUNDS };
+}
+
+async function requireBonusAccess(env, userId) {
+  const access = await bonusAccess(env, userId);
+  if (access.open) return;
+  const todo = [];
+  if (access.hoursLeft) todo.push(`подожди ещё ${access.hoursLeft} ч`);
+  if (access.rounds < access.need) todo.push(`сыграй на настоящие фишки: ${access.rounds}/${access.need}`);
+  throw new HttpError(`Бонусы пока закрыты: ${todo.join(" и ")}`, 403);
+}
 
 // Moscow midnight, matching dayKey()
 const dayStart = () => Math.floor(Date.parse(dayKey() + "T00:00:00+03:00") / 1000);
@@ -31,12 +61,13 @@ export async function handleQuests(env, user) {
     const claimed = !!(await q.one(env.DB, "SELECT 1 AS x FROM ledger WHERE idem = ?", questIdem(user.id, quest.id)));
     quests.push({ id: quest.id, title: quest.title, reward: quest.reward, need: quest.need, have: await progress(env, user.id, quest), claimed });
   }
-  return { ok: true, quests };
+  return { ok: true, quests, access: await bonusAccess(env, user.id), holiday: await holidayState(env, user.id) };
 }
 
 export async function handleQuestClaim(env, user, body) {
   const quest = QUESTS.find((x) => x.id === body.id);
   if (!quest) throw new HttpError("Нет такого задания", 404);
+  await requireBonusAccess(env, user.id);
   if ((await progress(env, user.id, quest)) < quest.need) throw new HttpError("Задание ещё не выполнено", 400);
   await ensureWallet(env, user.id);
   const t = nowSec();
@@ -72,6 +103,7 @@ export async function createRain(env, user, rain) {
 
 export async function handleRainClaim(env, user, body) {
   if (isAdmin(env, user)) throw new HttpError("Свой дождь не ловят", 403);
+  await requireBonusAccess(env, user.id);
   const id = String(body.id || "");
   await ensureWallet(env, user.id);
   const t = nowSec();
@@ -117,5 +149,6 @@ export async function awardsOf(env, userId) {
     "SELECT COUNT(*) AS n, COALESCE(SUM(game = 'chess'), 0) AS chess FROM pvp_matches WHERE winner_id = ? AND status = 'finished'",
     userId
   );
-  return { grandmaster: !!chess?.badge_at, illuminat: !!first, duelWins: duels?.n || 0, chessWins: duels?.chess || 0 };
+  const holiday = await q.one(env.DB, "SELECT 1 AS x FROM holiday_badges WHERE user_id = ?", userId);
+  return { newYear: !!holiday, grandmaster: !!chess?.badge_at, illuminat: !!first, duelWins: duels?.n || 0, chessWins: duels?.chess || 0 };
 }

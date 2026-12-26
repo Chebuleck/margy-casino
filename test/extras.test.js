@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,8 +17,18 @@ async function setup() {
     await ctx.env.DB.prepare("UPDATE wallets SET chips = 500").run();
     return client;
   };
+  // old enough and with real rounds behind them, so bonuses are open
+  const veteran = async () => {
+    await ctx.env.DB.prepare("UPDATE users SET created_at = created_at - 3 * 86400").run();
+    for (const { id } of (await ctx.env.DB.prepare("SELECT id FROM users").all()).results) {
+      for (let i = 0; i < 10; i++) {
+        await ctx.env.DB.prepare("INSERT INTO rounds (id, user_id, game, bet, status, created_at, demo) VALUES (?, ?, 'dice', 1, 'settled', 1, 0)")
+          .bind(`v-${id}-${i}`, id).run();
+      }
+    }
+  };
   const state = async (client) => (await client.get("/api/state")).data;
-  return { ctx, join, state };
+  return { ctx, join, state, veteran };
 }
 
 async function duel(join) {
@@ -63,8 +73,9 @@ test("chess duel: resigning and running out of time lose the stake", async () =>
 });
 
 test("a quest pays once and only when done; a duel win shows in awards", async () => {
-  const { ctx, join, state } = await setup();
+  const { ctx, join, state, veteran } = await setup();
   const { white, black, move } = await duel(join);
+  await veteran();
   assert.equal((await white.post("/api/quests/claim", { id: "duel" })).status, 400);
   await move(white, "", "resign");
   const before = (await state(black)).bonusChips;
@@ -78,8 +89,9 @@ test("a quest pays once and only when done; a duel win shows in awards", async (
 });
 
 test("rain: admin only, limited places, one share each, never more than the total", async () => {
-  const { ctx, join, state } = await setup();
+  const { ctx, join, state, veteran } = await setup();
   const boss = await join("boss"), ann = await join("ann"), bob = await join("bob"), cat = await join("cat");
+  await veteran();
   assert.equal((await ann.post("/api/chat", { rain: { total: 100, slots: 2 } })).status, 403);
   assert.equal((await boss.post("/api/chat", { rain: { total: 5000, slots: 2 } })).status, 400);
   assert.equal((await boss.post("/api/chat", { rain: { total: 100, slots: 2 } })).status, 200);
@@ -96,4 +108,42 @@ test("rain: admin only, limited places, one share each, never more than the tota
   assert.equal((await cat.post("/api/chat/claim", { id: card.id })).status, 409);
   assert.equal((await state(cat)).bonusChips, late);
   ctx.close();
+});
+
+test("a fresh account gets no bonus chips until it is old enough and has played for real", async () => {
+  const { ctx, join, state, veteran } = await setup();
+  const boss = await join("boss"), ann = await join("ann");
+  await boss.post("/api/chat", { rain: { total: 100, slots: 2 } });
+  const rain = (await ann.get("/api/chat")).data.messages[0].rain.id;
+  await ann.post("/api/chat", { text: "привет" });
+  const before = (await state(ann)).bonusChips;
+  assert.equal((await ann.post("/api/chat/claim", { id: rain })).status, 403);
+  assert.equal((await ann.post("/api/quests/claim", { id: "chat" })).status, 403);
+  // old enough is not enough on its own
+  await ctx.env.DB.prepare("UPDATE users SET created_at = created_at - 3 * 86400").run();
+  assert.equal((await ann.post("/api/chat/claim", { id: rain })).status, 403);
+  assert.equal((await state(ann)).bonusChips, before);
+  await ctx.env.DB.prepare("UPDATE users SET created_at = created_at + 3 * 86400").run();
+  await veteran();
+  assert.equal((await ann.post("/api/quests/claim", { id: "chat" })).status, 200);
+  assert.equal((await ann.post("/api/chat/claim", { id: rain })).status, 200);
+  ctx.close();
+});
+
+test("the 2027 badge is given only during the holidays, once", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-31T12:00:00+03:00") });
+  try {
+    const { ctx, join } = await setup();
+    const ann = await join("ann");
+    assert.equal((await ann.get("/api/quests")).data.holiday.on, true);
+    assert.equal((await ann.post("/api/holiday/claim", {})).status, 200);
+    assert.equal((await ann.post("/api/holiday/claim", {})).data.holiday.badge, true);
+    mock.timers.setTime(Date.parse("2027-01-11T00:00:00+03:00"));
+    const bob = await join("bob");
+    assert.equal((await bob.get("/api/quests")).data.holiday.on, false);
+    assert.equal((await bob.post("/api/holiday/claim", {})).status, 410);
+    ctx.close();
+  } finally {
+    mock.timers.reset();
+  }
 });

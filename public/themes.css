@@ -72,3 +72,23 @@ html[data-theme] :is(.challenge-play,.challenge-new){border-radius:var(--radius-
 /* one outline, not two */
 html[data-theme] md-outlined-button.btn-outline{border:0;--md-outlined-button-outline-color:var(--outline)}
 html[data-theme] .quests{border-radius:var(--curve);margin-top:12px}
+
+/* New Year, only while the server says the event is on */
+.ny-hat,.ny-cap{display:none}
+html[data-holiday] .ny-hat{display:inline}
+.brand{position:relative}
+html[data-holiday] .ny-cap{display:block;position:absolute;left:5px;top:-4px;width:30px;height:17px;transform:rotate(12deg);pointer-events:none}
+.snow{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
+.snow i{position:absolute;top:-10px;border-radius:50%;background:#fff;animation:snowfall linear infinite}
+@keyframes snowfall{to{transform:translate3d(24px,104vh,0)}}
+html[data-motion="off"] .snow{display:none}
+@media(prefers-reduced-motion:reduce){.snow{display:none}}
+.holiday{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border-radius:var(--curve);border:1px solid var(--primary);background:var(--surface)}
+.holiday[hidden]{display:none}
+.holiday b{display:block;font-family:var(--font-head);font-size:15px}.holiday small{color:var(--muted);font-size:12px}
+.holiday button{flex:0 0 auto;min-height:44px;border:0;border-radius:var(--radius-control);padding:0 16px;background:var(--primary);color:var(--on-primary);font:inherit;font-weight:800;cursor:pointer}
+.ny-badge{background:#e2475a;color:#fff}
+html[data-holiday] .chat-duel.rain{border-color:#bfe4ff;background:linear-gradient(120deg,#bfe4ff22,var(--surface))}
+html[data-holiday] .chat-duel.rain b::before{content:"❄ ";color:#bfe4ff}
+.quest-lock{margin:0 0 10px;font-size:12px;line-height:1.45;color:var(--muted)}
+.awards:has(>:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}

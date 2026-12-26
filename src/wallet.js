@@ -429,7 +429,7 @@ export async function statePayload(env, user, extra = {}) {
   const boardRows =
     (await q.all(
       env.DB,
-      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won, c.badge_at AS chess_badge, v.at AS cicada_at FROM limits l JOIN users u ON u.id = l.user_id LEFT JOIN chess_rewards c ON c.user_id = l.user_id LEFT JOIN cicada_winner v ON v.user_id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
+      "SELECT l.user_id, u.margy_uid, u.mock, u.handle, u.nickname, u.avatar, l.wagered, l.won, c.badge_at AS chess_badge, v.at AS cicada_at, h.at AS holiday_at FROM limits l JOIN users u ON u.id = l.user_id LEFT JOIN chess_rewards c ON c.user_id = l.user_id LEFT JOIN cicada_winner v ON v.user_id = l.user_id LEFT JOIN holiday_badges h ON h.user_id = l.user_id WHERE l.day = ? ORDER BY l.wagered DESC, l.won DESC LIMIT 10",
       day.day
     )).results || [];
   const recentRows = recentRowsRes.results || [];
@@ -457,6 +457,7 @@ export async function statePayload(env, user, extra = {}) {
     me: row.user_id === fresh.id,
     grandmaster: !!row.chess_badge,
     illuminat: !!row.cicada_at,
+    newYear: !!row.holiday_at,
     admin: isAdmin(env, row),
   }));
   const myRank = day.wagered > 0
