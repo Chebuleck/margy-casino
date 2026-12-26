@@ -174,53 +174,26 @@ function engineMove(fen, level) {
 
 // ---------- Board ----------
 
-const PIECE_PATHS = {
-  p: "M22.5 9a6 6 0 0 1 3.6 10.8c2.6 1.2 4 3 4 5.200h-3c0 5 2.400 8.500 5.400 10.500V39H12.500v-3.500c3-2 5.400-5.500 5.400-10.500h-3c0-2.200 1.400-4 4-5.200A6 6 0 0 1 22.500 9Z",
-  r: "M11 9h5v4h4V9h5v4h4V9h5v9l-4 3v11l4 3v4H11v-4l4-3V21l-4-3Z",
-  n: "M14 39c0-9 8-10 9-17l-6 4c-4 2-8-2-5-5l8-9 1-5 4 4c8 1 12 9 11 28Z",
-  b: "M22.500 6a3 3 0 0 1 1.700 5.500c5 3.500 8 8 8 12.500 0 3-1.500 5-3.700 6.500l1.500 4 4 1V39H11v-3.500l4-1 1.500-4c-2.200-1.500-3.700-3.500-3.700-6.500 0-4.500 3-9 8-12.500A3 3 0 0 1 22.500 6Z",
-  q: "M9 14l6.500 10L17 10l5.500 13L28 10l1.500 14L36 14l-4 19 2 6H11l2-6Z",
-  k: "M20.500 4h4v4h4v4h-4v5c3-4 13-3 12 5-.5 5-5 8-6 11l2 6h-20l2-6c-1-3-5.500-6-6-11-1-8 9-9 12-5v-5h-4V8h4Z",
-};
+let mascotBoard = null;
 
-const pieceSvg = (piece) => {
-  const white = piece === piece.toUpperCase();
-  return `<svg viewBox="0 0 45 45" aria-hidden="true"><path d="${PIECE_PATHS[piece.toLowerCase()]}" fill="${white ? "#fff" : "#1d2433"}" stroke="${white ? "#1d2433" : "#e8edf7"}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
-};
-
-const PIECE_NAMES = { p: "пешка", r: "ладья", n: "конь", b: "слон", q: "ферзь", k: "король" };
-
-function fenSquares(fen) {
-  const squares = {};
-  fen.split(" ")[0].split("/").forEach((row, r) => {
-    let file = 0;
-    for (const c of row) {
-      if (/\d/.test(c)) file += Number(c);
-      else squares["abcdefgh"[file++] + (8 - r)] = c;
-    }
+function drawBoard(game, shown) {
+  mascotBoard ||= makeBoard($("#chess-board"), onSquare);
+  const position = shown || { pieces: fenSquares(game.fen), last: game.moves[game.moves.length - 1] || "" };
+  const turn = game.fen.split(" ")[1];
+  const active = game.status === "active" && !shown && !chessUi.busy;
+  const king = (color) => Object.keys(position.pieces).find((sq) => position.pieces[sq] === (color === "w" ? "K" : "k"));
+  mascotBoard.update({
+    ...position,
+    key: game.id,
+    intro: !position.last,
+    flipped: false,
+    selected: chessUi.selected,
+    targets: chessUi.selected ? game.legal.filter((m) => m.startsWith(chessUi.selected)).map((m) => m.slice(2, 4)) : [],
+    check: !shown && game.check ? king(turn) : "",
+    // the mated king falls over
+    mated: !shown && game.check && (game.status === "win" || game.status === "loss") ? king(turn) : "",
+    movable: new Set(active ? game.legal.map((m) => m.slice(0, 2)) : []),
   });
-  return squares;
-}
-
-function drawBoard(game) {
-  const pieces = fenSquares(game.fen);
-  const last = game.moves[game.moves.length - 1] || "";
-  const targets = chessUi.selected ? game.legal.filter((m) => m.startsWith(chessUi.selected)).map((m) => m.slice(2, 4)) : [];
-  let html = "";
-  for (let rank = 8; rank >= 1; rank--) {
-    for (let file = 0; file < 8; file++) {
-      const sq = "abcdefgh"[file] + rank;
-      const piece = pieces[sq];
-      const whiteToMove = game.fen.split(" ")[1] === "w";
-      const checked = game.check && piece === (whiteToMove ? "K" : "k");
-      const classes = [(file + rank) % 2 ? "dark" : "light", sq === chessUi.selected && "selected",
-        (last.slice(0, 2) === sq || last.slice(2, 4) === sq) && "last", targets.includes(sq) && (piece ? "take" : "target"), checked && "check"]
-        .filter(Boolean).join(" ");
-      const label = sq + (piece ? ", " + (piece === piece.toUpperCase() ? "белые " : "чёрные ") + PIECE_NAMES[piece.toLowerCase()] : "");
-      html += `<button type="button" role="gridcell" class="${classes}" data-sq="${sq}" aria-label="${label}">${piece ? pieceSvg(piece) : ""}</button>`;
-    }
-  }
-  $("#chess-board").innerHTML = html;
 }
 
 const botToMove = (game) => game.status === "active" && game.fen.split(" ")[1] === "b";
@@ -319,18 +292,16 @@ async function playerMove(move) {
   chessUi.selected = "";
   chessUi.promo = null;
   // show the move at once; the server answer replaces the position
-  drawBoard(game);
-  const from = $(`#chess-board [data-sq="${move.slice(0, 2)}"]`);
-  const to = $(`#chess-board [data-sq="${move.slice(2, 4)}"]`);
-  to.innerHTML = from.innerHTML;
-  from.innerHTML = "";
+  const pieces = fenSquares(game.fen);
+  buzz(pieces[move.slice(2, 4)] ? 30 : 12);
+  drawBoard(game, { pieces: applyUci(pieces, move), last: move });
+  sfx("click");
   say("think", "Хм…");
   try {
     const data = await api("/api/chess/move", { id: game.id, move });
     chessUi.busy = false;
     showChess(data);
     reactTo(data);
-    sfx("click");
     botTurn();
   } catch (error) {
     chessUi.busy = false;
@@ -411,10 +382,6 @@ async function loadChessPrizes() {
 
 $("#brand-switch").addEventListener("click", switchChallenge);
 $("#chess-back").addEventListener("click", closeChess);
-$("#chess-board").addEventListener("click", (event) => {
-  const square = event.target.closest("[data-sq]");
-  if (square) onSquare(square.dataset.sq);
-});
 $("#chess-actions").addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
