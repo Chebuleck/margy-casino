@@ -281,14 +281,30 @@ function openPvp(id) {
   pvpUi.matchId = id;
   pvpUi.lastJson = "";
   fetchPvpMatch();
-  clearInterval(pvpUi.timer);
-  pvpUi.timer = setInterval(fetchPvpMatch, 1500);
+  clearTimeout(pvpUi.timer);
+  pvpUi.changedAt = Date.now();
+  pvpSchedule();
+}
+
+// Poll fast while the game moves, slower while the other side thinks.
+function pvpDelay(now = Date.now()) {
+  const quiet = now - (pvpUi.changedAt || now);
+  return quiet < 20000 ? 1500 : quiet < 60000 ? 3000 : 5000;
+}
+
+function pvpSchedule() {
+  const timer = setTimeout(async () => {
+    await fetchPvpMatch();
+    // closed, finished or reopened meanwhile: that timer is not ours any more
+    if (pvpUi.timer === timer) pvpSchedule();
+  }, pvpDelay());
+  pvpUi.timer = timer;
 }
 
 function closePvp() {
   pvpUi.revision = (pvpUi.revision || 0) + 1;
   stopQueuePoll();
-  clearInterval(pvpUi.timer);
+  clearTimeout(pvpUi.timer);
   pvpUi.timer = null;
   pvpUi.matchId = null;
   const screen = $("#pvp-screen");
@@ -309,7 +325,7 @@ async function fetchPvpMatch() {
       renderPvp(view);
     }
     if (view.status === "finished" || view.status === "cancelled") {
-      clearInterval(pvpUi.timer);
+      clearTimeout(pvpUi.timer);
       pvpUi.timer = null;
       refreshStateOnly();
     }
@@ -349,6 +365,7 @@ function dcardHtml(id, trumpSuit, extraCls = "") {
 }
 
 function renderPvp(view) {
+  pvpUi.changedAt = Date.now();
   const title = $("#pvp-title");
   const potEl = $("#pvp-pot");
   const body = $("#pvp-body");

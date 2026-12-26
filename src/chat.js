@@ -7,7 +7,8 @@ import { handlePvpCreate, pvpCleanupExpired } from "./pvp-handlers.js";
 export const CHAT_REACTIONS = ["👍", "🔥", "😂", "😢", "🍀"];
 export const CHAT_MAX = 300;
 const PAGE = 60;
-const ONLINE_SEC = 60;
+// longer than the slowest chat poll, so an idle reader stays counted
+const ONLINE_SEC = 90;
 
 const clean = (text) => String(text || "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim();
 const nameOf = (row) => row.nickname || row.handle || "Игрок";
@@ -15,7 +16,7 @@ const nameOf = (row) => row.nickname || row.handle || "Игрок";
 async function touch(env, userId) {
   await q.run(
     env.DB,
-    "INSERT INTO chat_users (user_id, seen_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET seen_at = excluded.seen_at",
+    "INSERT INTO chat_users (user_id, seen_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET seen_at = excluded.seen_at WHERE excluded.seen_at - chat_users.seen_at >= 20",
     userId, nowSec()
   );
 }

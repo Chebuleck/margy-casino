@@ -1,21 +1,56 @@
 // chat.js — общий чат с вызовами на дуэль.
 
-const chat = { data: null, timer: null, last: "", busy: false };
+const chat = { data: null, timer: null, last: "", busy: false, on: false, seen: "", activeAt: 0, touchedAt: 0 };
+
+// Every request counts against the free daily limit, so the chat asks often
+// only while something is going on.
+function chatDelay(now = Date.now()) {
+  if (now - chat.touchedAt > 300000) return 60000;
+  const quiet = now - chat.activeAt;
+  return quiet < 60000 ? 4000 : quiet < 180000 ? 8000 : 15000;
+}
+
+function chatSchedule() {
+  clearTimeout(chat.timer);
+  chat.timer = null;
+  if (!chat.on) return;
+  const timer = setTimeout(async () => {
+    if (!document.hidden) await loadChat();
+    if (chat.timer === timer) chatSchedule();
+  }, chatDelay());
+  chat.timer = timer;
+}
+
+// the player touched the screen: look right away if the chat had slowed down
+function chatWake() {
+  const slow = chatDelay() > 4000;
+  chat.touchedAt = chat.activeAt = Date.now();
+  if (chat.on && slow) loadChat().then(chatSchedule);
+}
 
 function chatActive(on) {
-  clearInterval(chat.timer);
-  chat.timer = null;
-  if (!on) return;
-  chat.last = "";
-  loadChat(true);
-  chat.timer = setInterval(() => { if (!document.hidden) loadChat(); }, 4000);
+  chat.on = on;
+  if (on) {
+    chat.last = "";
+    chat.touchedAt = chat.activeAt = Date.now();
+    loadChat(true);
+  }
+  chatSchedule();
 }
+
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => chat.on && chatWake(), { passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && chat.on) chatWake(); });
 
 async function loadChat(toBottom = false) {
   if (chat.busy) return;
   chat.busy = true;
   try {
     chat.data = await api("/api/chat");
+    const seen = JSON.stringify(chat.data.messages);
+    if (seen !== chat.seen) {
+      chat.seen = seen;
+      chat.activeAt = Date.now();
+    }
     renderChat(toBottom);
   } catch (error) {
     if (!chat.data) $("#chat-list").innerHTML = `<p class="pvp-empty">${escapeHtml(error.message)}</p>`;

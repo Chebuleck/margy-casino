@@ -88,3 +88,7 @@ html[data-holiday] .chat-duel.rain{border-color:#bfe4ff;background:linear-gradie
 html[data-holiday] .chat-duel.rain b::before{content:"❄ ";color:#bfe4ff}
 .quest-lock{margin:0 0 10px;font-size:12px;line-height:1.45;color:var(--muted)}
 .awards:has(>:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.tour{margin:0 0 12px}
+.tour dt{font-family:var(--font-head);font-size:14px;color:var(--primary);margin-top:14px}
+.tour dd{margin:4px 0 0;font-size:14px;line-height:1.45}
