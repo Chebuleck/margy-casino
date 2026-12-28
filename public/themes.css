@@ -95,3 +95,4 @@ html[data-holiday] .chat-duel.rain b::before{content:"❄ ";color:#bfe4ff}
 
 html[data-theme="calm"] .chess-board{--sq-light:#dfe6e3;--sq-dark:#5f8076}
 html[data-theme="toon"] .chess-board{--sq-light:#e8fbf0;--sq-dark:#4fae86}
+.snow[hidden]{display:none}

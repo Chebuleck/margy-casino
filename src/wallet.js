@@ -13,7 +13,7 @@ export async function reserveState(env) {
     appRow(env),
     q.one(db, "SELECT COALESCE(SUM(chips), 0) AS total FROM wallets"),
     q.one(db, "SELECT COALESCE(SUM(coins), 0) AS total FROM withdrawals WHERE status IN ('queued', 'processing', 'review')"),
-    q.one(db, "SELECT COALESCE(SUM(CASE WHEN status = 'open' THEN bet WHEN status = 'active' THEN bet * 2 ELSE 0 END), 0) AS total FROM pvp_matches"),
+    q.one(db, "SELECT COALESCE(SUM(CASE WHEN status = 'open' THEN bet WHEN status = 'active' THEN bet * 2 ELSE 0 END), 0) AS total FROM pvp_matches WHERE status IN ('open', 'active')"),
     q.one(db, "SELECT COALESCE(SUM(max_payout), 0) AS total FROM rounds WHERE status IN ('running', 'settling') AND (demo = 0 OR demo IS NULL)"),
   ]);
   const app = appRowResult || { budget_local: 0 };
@@ -35,6 +35,8 @@ export async function reserveState(env) {
   };
 }
 
+let budgetTried = 0;
+
 export async function syncBudget(env, force = false) {
   const cfg = config(env);
   const app = await appRow(env);
@@ -46,6 +48,8 @@ export async function syncBudget(env, force = false) {
   }
   if (!env.MARGY_CLIENT_ID || !env.MARGY_CLIENT_SECRET) return;
   if (!force && app && app.budget_at && nowSec() - app.budget_at < 60) return;
+  if (!force && nowSec() - budgetTried < 30) return;
+  budgetTried = nowSec();
   try {
     const value = await M.appBudget(env);
     if (value !== null) {
@@ -394,7 +398,7 @@ export async function statePayload(env, user, extra = {}) {
     q.all(
       env.DB,
       "SELECT r.id, r.game, r.bet, r.payout, r.multiplier, r.demo, r.created_at, u.id AS user_id, u.margy_uid, u.mock, u.nickname, u.handle, u.avatar " +
-        "FROM rounds r JOIN users u ON u.id = r.user_id WHERE r.status = 'settled' AND (r.demo = 0 OR r.demo IS NULL) AND r.created_at >= ? ORDER BY r.settled_at DESC, r.rowid DESC LIMIT 12",
+        "FROM rounds r JOIN users u ON u.id = r.user_id WHERE r.status = 'settled' AND (r.demo = 0 OR r.demo IS NULL) AND r.settled_at >= ? ORDER BY r.settled_at DESC, r.rowid DESC LIMIT 12",
       nowSec() - 300
     ),
   ]);

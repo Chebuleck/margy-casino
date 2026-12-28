@@ -170,11 +170,12 @@ function startCrashUi() {
       const status = await api(`/api/games/crash/status?id=${encodeURIComponent(S.crash.id)}`);
       S.crash.pollErrors = 0;
       if (S.crash.id !== watchedId || !S.crash.alive) return;
-      if (!status.alive) return crashEnded(status.round?.result?.crashPoint || 0);
-    } catch {
+      if (!status.alive) return crashFinished(status.round);
+    } catch (error) {
+      if (error.status === 404) { stopCrash(); S.crash.id = null; return; }
       S.crash.pollErrors = (S.crash.pollErrors || 0) + 1;
-      if (S.crash.pollErrors > 10 || !S.crash.alive || S.crash.id !== watchedId) return;
-      S.crash.poll = setTimeout(poll, 350 * Math.min(5, S.crash.pollErrors));
+      if (!S.crash.alive || S.crash.id !== watchedId) return;
+      S.crash.poll = setTimeout(poll, 350 * Math.min(6, S.crash.pollErrors));
       return;
     }
     S.crash.poll = setTimeout(poll, 350);
@@ -246,7 +247,39 @@ async function startCrash() {
   } catch (error) {
     toast(error.message);
     action.disabled = false;
+    // the reply may have been lost after the round started
+    await refreshStateOnly();
+    if (S.game === "crash") renderCrash();
   }
+}
+
+// A round that ended on the server: the auto cash-out may have won it.
+function crashFinished(round) {
+  if (!round?.result?.win) return crashEnded(round?.result?.crashPoint || 0);
+  if (!S.crash.alive) return;
+  crashCashed(round);
+  refreshStateOnly();
+}
+
+function crashCashed(round) {
+  stopCrash();
+  const at = Number(round.result.cashout || round.result.cashoutAt);
+  const stage = $("#crash-stage");
+  if (stage) {
+    stage.classList.add("cashed");
+    $("#crash-mult").textContent = `${at.toFixed(2)}x`;
+    $("#crash-status").textContent = "забрал";
+  }
+  const banner = $("#crash-banner");
+  if (banner) banner.innerHTML = `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">Забрал на ${at.toFixed(2)}x, краш был на ${Number(round.result.crashPoint).toFixed(2)}x</div></div>`;
+  const action = $("#crash-action");
+  if (action) {
+    action.textContent = "Запустить";
+    action.disabled = false;
+  }
+  const hist = $("#crash-history");
+  if (hist) hist.innerHTML = crashHistoryPills();
+  S.crash.id = null;
 }
 
 async function cashoutCrash() {
@@ -254,36 +287,12 @@ async function cashoutCrash() {
   S.crash.busy = true;
   try {
     const data = await api("/api/games/crash/cashout", { id: S.crash.id });
-    const round = data.round;
-    stopCrash();
     apply(data);
-    if (data.busted) {
-      S.crash.id = null;
-      return crashEnded(round.result.crashPoint);
-    }
-    const stage = $("#crash-stage");
-    if (stage) {
-      stage.classList.add("cashed");
-      $("#crash-mult").textContent = `${Number(round.result.cashout).toFixed(2)}x`;
-      $("#crash-status").textContent = "забрал";
-    }
-    $("#crash-banner").innerHTML = `<div role="status" class="result-banner ${resultTone(round)}">${roundSummary(round)}<div class="rb-sub">Забрал на ${Number(round.result.cashout).toFixed(2)}x, краш был на ${Number(round.result.crashPoint).toFixed(2)}x</div></div>`;
-    const action = $("#crash-action");
-    if (action) {
-      action.textContent = "Запустить";
-      action.disabled = false;
-    }
-    const hist = $("#crash-history");
-    if (hist) hist.innerHTML = crashHistoryPills();
-    S.crash.id = null;
+    if (data.busted) return crashEnded(data.round.result.crashPoint);
+    crashCashed(data.round);
   } catch (error) {
-    toast(error.message);
-    stopCrash();
-    const action = $("#crash-action");
-    if (action) {
-      action.textContent = "Запустить";
-      action.disabled = false;
-    }
+    // the round is still on the server: leave it on screen, the poll settles it
+    toast(error.status ? error.message : "Нет связи — жми «Забрать» ещё раз");
   } finally {
     S.crash.busy = false;
   }

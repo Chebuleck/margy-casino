@@ -84,6 +84,8 @@ async function bjStart() {
     if (S.game === "blackjack") renderBlackjack();
   } catch (error) {
     toast(error.message);
+    await refreshStateOnly();
+    if (S.game === "blackjack") renderBlackjack();
   } finally {
     S.bj.busy = false;
   }
@@ -173,6 +175,8 @@ async function hiloStart() {
     if (S.game === "hilo") renderHilo();
   } catch (error) {
     toast(error.message);
+    await refreshStateOnly();
+    if (S.game === "hilo") renderHilo();
   } finally {
     S.hilo.busy = false;
   }

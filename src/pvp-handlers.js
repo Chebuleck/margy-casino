@@ -68,8 +68,8 @@ export async function pvpDebitStake(env, user, bet, matchId) {
 
 // Ledger row plus wallet credit. The idem key makes the pair safe to replay;
 // `matchSql` ties it to the status change made earlier in the same batch.
-function pvpCreditStatements(env, userId, amount, matchId, kind, matchSql = "") {
-  const idem = kind === "pvp_win" ? `pvp-win:${matchId}` : `pvp-refund:${matchId}:${userId}`;
+function pvpCreditStatements(env, userId, amount, matchId, kind, matchSql = "", key = "") {
+  const idem = key || (kind === "pvp_win" ? `pvp-win:${matchId}` : `pvp-refund:${matchId}:${userId}`);
   const note = kind === "pvp_win" ? "Выигрыш PvP" : "Возврат ставки PvP";
   const t = nowSec();
   const row = [randomId(), userId, kind, amount, matchId, note, t, idem];
@@ -81,10 +81,10 @@ function pvpCreditStatements(env, userId, amount, matchId, kind, matchSql = "") 
   ];
 }
 
-export async function pvpCredit(env, userId, amount, matchId, kind) {
+export async function pvpCredit(env, userId, amount, matchId, kind, key = "") {
   if (!(amount > 0)) return false;
   await ensureWallet(env, userId);
-  const done = await env.DB.batch(pvpCreditStatements(env, userId, amount, matchId, kind));
+  const done = await env.DB.batch(pvpCreditStatements(env, userId, amount, matchId, kind, "", key));
   return done[0]?.meta?.changes === 1;
 }
 
@@ -494,7 +494,7 @@ export async function handlePvpJoin(env, user, id) {
   const t = nowSec();
   const upd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'active', joiner_id = ?, updated_at = ? WHERE id = ? AND status = 'open'", user.id, t, id);
   if (!upd.meta || upd.meta.changes !== 1) {
-    await pvpCredit(env, user.id, match.bet, id, "pvp_refund");
+    await pvpCredit(env, user.id, match.bet, id, "pvp_refund", `pvp-late-join:${id}:${randomId()}`);
     throw new HttpError("Этот вызов уже заняли", 400);
   }
   match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);

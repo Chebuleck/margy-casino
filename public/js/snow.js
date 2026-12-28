@@ -64,12 +64,15 @@ const Snow = (() => {
     };
   }
 
+  // address bar and keyboard only change the height: keep the flakes and the drift
   function resize() {
+    const sameWidth = flakes.length && W === window.innerWidth;
     dpr = Math.min(2, window.devicePixelRatio || 1);
     W = window.innerWidth;
     H = window.innerHeight;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
+    if (sameWidth) return shapeDrift(false);
     const many = Math.min(2, Math.max(1, W / 420));
     flakes = [[46, 0], [28, 1], [7, 2]].flatMap(([n, kind]) => Array.from({ length: Math.round(n * many) }, () => flake(kind, true)));
     shapeDrift(true);
@@ -200,9 +203,12 @@ const Snow = (() => {
     const dt = Math.min(0.05, (now - (last || now)) / 1000);
     last = now;
     clock += dt;
+    // no snow over a game, and nothing to draw with motion switched off
+    const idle = still() || ["game", "chess", "pvp-screen"].some((id) => document.getElementById(id)?.hidden === false);
+    if (canvas.hidden !== idle) canvas.hidden = idle;
+    if (idle) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    if (still()) return;
 
     const box = pill?.getBoundingClientRect();
     // the drift belongs to the panel: not drawn over a game or a sheet
@@ -273,6 +279,7 @@ const Snow = (() => {
       canvas = null;
       powder = [];
       chunks = [];
+      flakes = [];
       height = new Float32Array(0);
     },
     // knock the drift off the panel

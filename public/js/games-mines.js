@@ -47,6 +47,8 @@ function renderMines() {
       } catch (error) {
         toast(error.message);
         startBtn.disabled = false;
+        await refreshStateOnly();
+        renderMines();
       } finally {
         S.mines.busy = false;
       }
