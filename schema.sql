@@ -241,3 +241,5 @@ CREATE TABLE IF NOT EXISTS chat_rains (id TEXT PRIMARY KEY, share INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS chat_rain_claims (rain_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (rain_id, user_id));
 
 CREATE TABLE IF NOT EXISTS holiday_badges (user_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+
+CREATE INDEX IF NOT EXISTS rounds_settled ON rounds(settled_at DESC) WHERE status = 'settled';

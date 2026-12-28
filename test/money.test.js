@@ -144,3 +144,17 @@ test("two players searching at once get one match", async () => {
   assert.equal(await chips(bob), 900);
   close();
 });
+
+test("a late manual cash-out keeps a triggered auto cash-out", async () => {
+  const { sqlite, alice, chips, close } = await setup();
+  const res = await alice.post("/api/games/crash/start", { bet: 100, idem: "cr-1", autoCashout: 1.5 });
+  const id = res.data.round.id;
+  const before = await chips(alice);
+  sqlite.prepare("UPDATE rounds SET status = 'running', result_json = ?, state_json = ? WHERE id = ?")
+    .run(JSON.stringify({ crashPoint: 2 }), JSON.stringify({ startAt: Date.now() - 600000, autoTarget: 1.5 }), id);
+  const late = await alice.post("/api/games/crash/cashout", { id });
+  assert.equal(late.status, 200);
+  assert.equal(late.data.round.payout, 150);
+  assert.equal(await chips(alice), before + 150);
+  close();
+});

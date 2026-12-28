@@ -995,6 +995,16 @@ export async function handleCrashCashout(env, user, body) {
   if (round.status !== "running") throw new HttpError("Раунд уже завершён", 409);
   const deadline = await crashDeadline(round);
   const elapsed = nowMs() - deadline.startAt;
+  // an auto cash-out that already triggered wins, however late this click arrives
+  let autoTarget = 0;
+  try { autoTarget = Number(JSON.parse(round.state_json || "{}").autoTarget) || 0; } catch {}
+  if (autoTarget && autoTarget <= deadline.point && G.crashMultiplierAt(elapsed) >= autoTarget) {
+    if (!(await claimRound(env, round.id))) throw new HttpError("Раунд уже завершён", 409);
+    await finalizeRound(env, round, Math.floor(round.bet * autoTarget), { crashPoint: deadline.point, win: true, auto: true, cashoutAt: autoTarget }, autoTarget);
+    const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
+    await processQueue(env);
+    return statePayload(env, user, { round: sanitizeRound(row) });
+  }
   if (elapsed >= deadline.crashAt - deadline.startAt) {
     if (await claimRound(env, round.id)) {
       await finalizeRound(env, round, 0, { crashPoint: deadline.point, win: false }, 1);

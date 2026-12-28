@@ -175,14 +175,18 @@ test("admin jumps target existing controls and reserve share rounds down",()=>{
 });
 
 test("Back closes a sheet before the game and leaves welcome untouched",()=>{
-  const flags={"#sheet":{hidden:false},"#welcome":{hidden:true},"#app":{hidden:false},"#pvp-screen":{hidden:true}};
+  const flags={"#sheet":{hidden:false},"#welcome":{hidden:true},"#app":{hidden:false},"#pvp-screen":{hidden:true},"#chess":{hidden:false},"#cicada":{hidden:true}};
   const ctx=vm.createContext({$:key=>flags[key], S:{game:"dice",tab:"games"},
+    closeChess(){flags["#chess"].hidden=true},cicadaClose(){flags["#cicada"].hidden=true},
     closeSheet(){flags["#sheet"].hidden=true},closeGame(){ctx.S.game=null}});
   const init=read("js/init.js");
   vm.runInContext(init.slice(init.indexOf("function cloverBack"),init.lastIndexOf('document.addEventListener("keydown"')),ctx);
   assert.equal(ctx.cloverBack(),true);
   assert.equal(ctx.S.game,"dice");
   assert.equal(ctx.cloverBack(),true);
+  assert.equal(flags["#chess"].hidden,true);
+  assert.equal(ctx.cloverBack(),true);
+  assert.equal(ctx.S.game,null);
   assert.equal(ctx.cloverBack(),false);
   flags["#welcome"].hidden=false;
   assert.equal(ctx.cloverBack(),false);

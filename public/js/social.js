@@ -273,6 +273,9 @@ async function pvpCancel(id) {
 }
 
 function openPvp(id) {
+  if (S.game) closeGame();
+  if (!$("#chess").hidden) closeChess();
+  if (!$("#cicada").hidden) cicadaClose();
   pvpUi.revision = (pvpUi.revision || 0) + 1;
   const gameEl = $("#game");
   if (gameEl) gameEl.hidden = true;

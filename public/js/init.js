@@ -33,9 +33,19 @@ async function init() {
     showApp();
     setTab("games");
   } catch (error) {
-    if (error.status !== 401) toast(error.message || "Не удалось загрузиться");
-    showLogin();
+    if (error.status === 401) showLogin();
+    else showOffline(error.message);
   }
+}
+
+// Not signed out, just unreachable: offer a retry instead of the login screen.
+function showOffline(message) {
+  const box = document.createElement("div");
+  box.className = "offline";
+  box.setAttribute("role", "alert");
+  box.innerHTML = `<p>${escapeHtml(message || "Не удалось загрузиться")}</p><button type="button" class="btn btn-primary btn-lg">Повторить</button>`;
+  box.querySelector("button").addEventListener("click", () => location.reload());
+  document.body.append(box);
 }
 
 $("#margy-login")?.addEventListener("click", (event) => {
@@ -327,6 +337,8 @@ function cloverBack() {
   if (!$("#sheet").hidden) closeSheet();
   else if (!$("#welcome").hidden || $("#app").hidden) return false;
   else if (!$("#pvp-screen").hidden) closePvp();
+  else if (!$("#chess").hidden) closeChess();
+  else if (!$("#cicada").hidden) cicadaClose();
   else if (S.game) closeGame();
   else if (S.tab === "fair") setTab("profile");
   else if (S.tab !== "games") setTab("games");

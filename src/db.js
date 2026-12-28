@@ -23,6 +23,7 @@ export async function ensureSchema(env) {
     "CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at)",
     "CREATE INDEX IF NOT EXISTS limits_day ON limits(day, wagered)",
     "CREATE INDEX IF NOT EXISTS rounds_created ON rounds(created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS rounds_settled ON rounds(settled_at DESC) WHERE status = 'settled'",
     "CREATE INDEX IF NOT EXISTS deposits_status_created ON deposits(status, created_at)",
     "CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen DESC)",
     "ALTER TABLE users ADD COLUMN demo_mode INTEGER DEFAULT 0",
