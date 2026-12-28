@@ -28,19 +28,6 @@ export async function pvpGate(env, user, bet) {
   await checkDaily(env, user.id, bet);
 }
 
-export async function pvpRecordWonLost(env, userId, won, lost) {
-  if (!userId || (!won && !lost)) return;
-  await q.run(
-    env.DB,
-    `INSERT INTO limits (user_id, day, wagered, won, lost) VALUES (?, ?, 0, ?, ?)
-     ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`,
-    userId,
-    dayKey(),
-    won,
-    lost
-  );
-}
-
 export async function pvpCasState(env, match, stateJson) {
   const readVersion = Number(match.version || 0);
   const t = nowSec();
@@ -79,63 +66,75 @@ export async function pvpDebitStake(env, user, bet, matchId) {
   );
 }
 
-export async function pvpCredit(env, userId, amount, matchId, kind) {
-  if (!(amount > 0)) return false;
-  const t = nowSec();
-  await ensureWallet(env, userId);
+// Ledger row plus wallet credit. The idem key makes the pair safe to replay;
+// `matchSql` ties it to the status change made earlier in the same batch.
+function pvpCreditStatements(env, userId, amount, matchId, kind, matchSql = "") {
   const idem = kind === "pvp_win" ? `pvp-win:${matchId}` : `pvp-refund:${matchId}:${userId}`;
-  try {
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(
-        randomId(), userId, kind, amount, matchId, kind === "pvp_win" ? "Выигрыш PvP" : "Возврат ставки PvP", t, idem
-      ),
-      env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(amount, t, userId),
-    ]);
-    return true;
-  } catch {
-    // Plain INSERT rolled the batch back on an idem conflict: already credited.
-    return false;
-  }
+  const note = kind === "pvp_win" ? "Выигрыш PvP" : "Возврат ставки PvP";
+  const t = nowSec();
+  const row = [randomId(), userId, kind, amount, matchId, note, t, idem];
+  return [
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) SELECT ?, ?, ?, ?, ?, ?, ?, ?${matchSql ? ` WHERE EXISTS (SELECT 1 FROM pvp_matches WHERE id = ? AND ${matchSql})` : " WHERE 1"}`
+    ).bind(...row, ...(matchSql ? [matchId] : [])),
+    env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ? AND changes() = 1").bind(amount, t, userId),
+  ];
 }
 
+export async function pvpCredit(env, userId, amount, matchId, kind) {
+  if (!(amount > 0)) return false;
+  await ensureWallet(env, userId);
+  const done = await env.DB.batch(pvpCreditStatements(env, userId, amount, matchId, kind));
+  return done[0]?.meta?.changes === 1;
+}
+
+// Status change, payouts and daily won/lost land together or not at all, so a
+// database hiccup leaves the match 'active' for the cron to settle again.
 export async function pvpSettle(env, match, winnerId) {
   const t = nowSec();
-  let effectiveWinner = winnerId || "";
-  if (
-    effectiveWinner &&
-    effectiveWinner !== "draw" &&
-    String(effectiveWinner) !== String(match.creator_id) &&
-    String(effectiveWinner) !== String(match.joiner_id || "")
-  ) {
-    effectiveWinner = "draw";
+  const players = [match.creator_id, match.joiner_id].filter(Boolean).map(String);
+  const winner = players.includes(String(winnerId || "")) ? String(winnerId) : winnerId ? "draw" : "";
+  const decided = winner && winner !== "draw";
+  for (const id of players) await ensureWallet(env, id);
+  const batch = [];
+  const credits = [];
+  if (decided) {
+    const pot = match.bet * 2;
+    const payout = pot - Math.floor((pot * match.rake_bps) / 10000);
+    // before the status change: counts only while the match is still active
+    for (const id of players) {
+      const won = id === winner ? Math.max(0, payout - match.bet) : 0;
+      const lost = id === winner ? 0 : match.bet;
+      batch.push(env.DB.prepare(
+        `INSERT INTO limits (user_id, day, wagered, won, lost) SELECT ?, ?, 0, ?, ? WHERE EXISTS (SELECT 1 FROM pvp_matches WHERE id = ? AND status = 'active')
+         ON CONFLICT(user_id, day) DO UPDATE SET won = won + excluded.won, lost = lost + excluded.lost`
+      ).bind(id, dayKey(), won, lost, match.id));
+    }
+    credits.push([winner, payout, "pvp_win"]);
+  } else {
+    for (const id of players) credits.push([id, match.bet, "pvp_refund"]);
   }
-  const upd = await q.run(
-    env.DB,
-    "UPDATE pvp_matches SET status = 'finished', winner_id = ?, finished_at = ?, updated_at = ? WHERE id = ? AND status = 'active'",
-    effectiveWinner, t, t, match.id
-  );
-  if (!upd.meta || upd.meta.changes !== 1) return false;
-  if (!effectiveWinner || effectiveWinner === "draw") {
-    await pvpCredit(env, match.creator_id, match.bet, match.id, "pvp_refund");
-    if (match.joiner_id) await pvpCredit(env, match.joiner_id, match.bet, match.id, "pvp_refund");
-    return true;
-  }
-  const pot = match.bet * 2;
-  const rake = Math.floor((pot * match.rake_bps) / 10000);
-  const payout = pot - rake;
-  await pvpCredit(env, effectiveWinner, payout, match.id, "pvp_win");
-  await pvpRecordWonLost(env, effectiveWinner, Math.max(0, payout - match.bet), 0);
-  const loserId = String(effectiveWinner) === String(match.creator_id) ? match.joiner_id : match.creator_id;
-  if (loserId) await pvpRecordWonLost(env, loserId, 0, match.bet);
-  return true;
+  const statusAt = batch.length;
+  batch.push(env.DB.prepare(
+    "UPDATE pvp_matches SET status = 'finished', winner_id = ?, finished_at = ?, updated_at = ? WHERE id = ? AND status = 'active'"
+  ).bind(winner, t, t, match.id));
+  for (const [id, amount, kind] of credits) batch.push(...pvpCreditStatements(env, id, amount, match.id, kind, "status = 'finished'"));
+  const done = await env.DB.batch(batch);
+  return done[statusAt]?.meta?.changes === 1;
+}
+
+// Closes an unplayed match and returns the stakes in one transaction.
+async function pvpCancel(env, match, fromStatus, userIds) {
+  for (const id of userIds) await ensureWallet(env, id);
+  const done = await env.DB.batch([
+    env.DB.prepare("UPDATE pvp_matches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = ?").bind(nowSec(), match.id, fromStatus),
+    ...userIds.flatMap((id) => pvpCreditStatements(env, id, match.bet, match.id, "pvp_refund", "status = 'cancelled'")),
+  ]);
+  return done[0]?.meta?.changes === 1;
 }
 
 export async function pvpCancelOpen(env, match) {
-  const t = nowSec();
-  const upd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'open'", t, match.id);
-  if (!upd.meta || upd.meta.changes !== 1) return false;
-  await pvpCredit(env, match.creator_id, match.bet, match.id, "pvp_refund");
-  return true;
+  return pvpCancel(env, match, "open", [match.creator_id]);
 }
 
 export async function pvpCleanupExpired(env) {
@@ -176,10 +175,25 @@ export async function pvpApplyTimeouts(env, match) {
 }
 
 export async function pvpCronDurakSweep(env) {
-  const rows = await q.all(env.DB, "SELECT id FROM pvp_matches WHERE status = 'active' AND game IN ('durak', 'chess') LIMIT 50");
+  const rows = await q.all(env.DB, "SELECT id FROM pvp_matches WHERE status = 'active' ORDER BY updated_at LIMIT 50");
   for (const r of rows.results || []) {
     const m = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", r.id);
-    if (m) await pvpApplyTimeouts(env, m).catch(() => {});
+    if (!m) continue;
+    const st = pvpParseState(m);
+    const stale = m.updated_at <= nowSec() - 120;
+    try {
+      // the game is over but its payout did not go through
+      if (st.finished) {
+        if (stale) await pvpSettle(env, m, st.winnerId);
+      } else if (stale && (!["durak", "chess"].includes(m.game) || !st.deadline)) {
+        // never got going: both stakes come back
+        await pvpCancel(env, m, "active", [m.creator_id, m.joiner_id]);
+      } else {
+        await pvpApplyTimeouts(env, m);
+      }
+    } catch (error) {
+      console.error("pvp sweep:", error);
+    }
   }
 }
 
@@ -268,10 +282,17 @@ export async function pvpTryMatch(env, me, game, bet, myChoice) {
     ...(isCoinflip ? [game, bet, me.id, t - 20, mySide] : [game, bet, me.id, t - 20])
   );
   if (!opp) return null;
-  const claim = await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ? AND created_at = ?", opp.user_id, opp.created_at);
-  if (!claim.meta || claim.meta.changes !== 1) return null;
+  // take both queue rows at once, or two players who find each other make two matches
+  const claim = await q.run(
+    env.DB,
+    "DELETE FROM pvp_queue WHERE user_id IN (?, ?) AND (SELECT COUNT(*) FROM pvp_queue WHERE user_id = ? OR (user_id = ? AND created_at = ?)) = 2",
+    me.id, opp.user_id, me.id, opp.user_id, opp.created_at
+  );
+  if (!claim.meta || claim.meta.changes !== 2) return null;
   const requeueOpp = () =>
     q.run(env.DB, "INSERT OR IGNORE INTO pvp_queue (user_id, game, bet, choice, created_at, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?)", opp.user_id, opp.game, opp.bet, opp.choice, opp.created_at, nowSec()).catch(() => {});
+  const requeueMe = () =>
+    q.run(env.DB, "INSERT OR IGNORE INTO pvp_queue (user_id, game, bet, choice, created_at, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?)", me.id, game, bet, mySide, t, nowSec()).catch(() => {});
   const id = randomId();
   const seed = randomHex(32);
   const seedHash = await sha256Hex(seed);
@@ -281,6 +302,7 @@ export async function pvpTryMatch(env, me, game, bet, myChoice) {
     await pvpDebitStake(env, { id: opp.user_id }, bet, id);
   } catch {
     await requeueOpp();
+    await requeueMe();
     return null;
   }
   try {
@@ -308,6 +330,7 @@ export async function pvpTryMatch(env, me, game, bet, myChoice) {
     await q.run(env.DB, "DELETE FROM pvp_queue WHERE user_id = ?", me.id);
     if (requeue) await requeueOpp();
     if (e && e.status) throw e;
+    await requeueMe();
     return null;
   }
 }
@@ -485,21 +508,21 @@ export async function handlePvpJoin(env, user, id) {
       const floats = await floatStream(seed, `${id}:coinflip`, 0, 1);
       const result = resolveCoinflip(floats[0]);
       const winnerId = result === st0.choice ? match.creator_id : user.id;
-      const st = { choice: st0.choice, result };
+      const st = { choice: st0.choice, result, finished: true, winnerId };
       if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, winnerId);
     } else if (match.game === "dice") {
       const floats = await floatStream(seed, `${id}:dice`, 0, 64);
       const res = playDiceDuel(match.creator_id, user.id, pvpFloatIter(floats));
       const last = res.pairs[res.pairs.length - 1];
-      const st = { pairs: res.pairs.length, creatorRoll: last.creator, joinerRoll: last.joiner };
+      const st = { pairs: res.pairs.length, creatorRoll: last.creator, joinerRoll: last.joiner, finished: true, winnerId: res.winnerId };
       if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, res.winnerId);
     } else if (match.game === "war") {
       const fa = await floatStream(seed, `${id}:warA`, 0, 64);
       const fb = await floatStream(seed, `${id}:warB`, 0, 64);
       const res = playWar(match.creator_id, user.id, pvpFloatIter(fa), pvpFloatIter(fb));
-      const st = { creatorCard: res.creatorCard, joinerCard: res.joinerCard, pairs: res.pairs };
+      const st = { creatorCard: res.creatorCard, joinerCard: res.joinerCard, pairs: res.pairs, finished: true, winnerId: res.winnerId };
       if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
       await pvpSettle(env, match, res.winnerId);
     } else if (match.game === "durak") {
@@ -513,11 +536,8 @@ export async function handlePvpJoin(env, user, id) {
       if (!(await pvpCasState(env, match, JSON.stringify(st)))) throw new HttpError("Состояние матча изменилось", 409);
     }
   } catch (e) {
-    const cancelUpd = await q.run(env.DB, "UPDATE pvp_matches SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'active'", nowSec(), id).catch(() => null);
-    if (cancelUpd && cancelUpd.meta && cancelUpd.meta.changes === 1) {
-      await pvpCredit(env, match.creator_id, match.bet, id, "pvp_refund").catch(() => {});
-      await pvpCredit(env, user.id, match.bet, id, "pvp_refund").catch(() => {});
-    }
+    // if this fails too, the match stays active and the cron finishes or refunds it
+    await pvpCancel(env, match, "active", [match.creator_id, user.id]).catch(() => {});
     throw e;
   }
   match = await q.one(env.DB, "SELECT * FROM pvp_matches WHERE id = ?", id);

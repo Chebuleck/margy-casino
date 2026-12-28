@@ -123,6 +123,76 @@ export async function settleStuckInstant(env) {
   }
 }
 
+// Outcome of a hand settled with the cards as they are: the dealer draws to 17.
+function bjResolve(bet, state, outcomeOverride = "") {
+  const dealer = [...(state.dealer || [])];
+  const deck = [...(state.deck || [])];
+  if (!outcomeOverride && !G.bjIsBlackjack(state.player) && !G.bjIsBlackjack(dealer)) {
+    while (G.bjValue(dealer).total < 17 && deck.length) dealer.push(deck.shift());
+  }
+  const payout = G.bjPayout(bet, state.player, dealer);
+  const pv = G.bjValue(state.player).total;
+  const dv = G.bjValue(dealer).total;
+  const outcome =
+    outcomeOverride ||
+    (pv > 21
+      ? "bust"
+      : G.bjIsBlackjack(state.player)
+        ? "blackjack"
+        : dv > 21 || pv > dv
+          ? "win"
+          : pv === dv
+            ? "push"
+            : "lose");
+  const result = {
+    player: state.player,
+    dealer,
+    playerValue: pv,
+    dealerValue: dv,
+    outcome,
+    win: payout > bet,
+    blackjack: G.bjIsBlackjack(state.player),
+  };
+  const multiplier = bet ? Math.round((payout / bet) * 10000) / 10000 : 0;
+  return { payout, result, multiplier };
+}
+
+// What an abandoned round is worth. Refunding it would let a player keep good
+// hands and walk away from bad ones, so only rounds that revealed nothing
+// (never dealt, or a minefield with no opened cell) get the bet back.
+function abandonedOutcome(row) {
+  let state = {};
+  try { state = JSON.parse(row.state_json || "{}"); } catch {}
+  const flags = { recovered: true, timeout: true };
+  if (row.game === "blackjack" && state.player?.length && state.dealer?.length) {
+    const hand = bjResolve(Math.floor(row.bet), state);
+    return { ...hand, result: { ...hand.result, ...flags } };
+  }
+  // A stale 'settling' hilo or mines claim means the server died mid-move: refund.
+  if (row.status === "running") {
+    if (row.game === "hilo" && typeof state.secondRank === "number") {
+      const result = {
+        baseRank: state.baseRank,
+        secondRank: state.secondRank,
+        baseCard: state.baseCard,
+        secondCard: { rank: G.BJ_RANKS[state.secondRank], suit: "♠" },
+        dir: "",
+        win: false,
+        multiplier: 0,
+        tie: false,
+        ...flags,
+      };
+      return { payout: 0, result, multiplier: 0 };
+    }
+    if (row.game === "mines" && state.picks?.length) {
+      const multiplier = G.minesMultiplier(state.picks.length, state.mines);
+      const result = { mines: state.mines, picks: state.picks, deck: state.deck, multiplier, win: true, cashed: true, ...flags };
+      return { payout: Math.floor(row.bet * multiplier), result, multiplier };
+    }
+  }
+  return { payout: row.bet, result: { ...flags, stuckRefund: true }, multiplier: 1 };
+}
+
 export async function settleStuckRounds(env) {
   const rows =
     (await q.all(
@@ -135,7 +205,10 @@ export async function settleStuckRounds(env) {
       // 'settling' rows are stale claims whose owner died after claiming;
       // finalizeRound re-verifies the settling state before crediting.
       if (row.status === "running" && !(await claimRound(env, row.id))) continue;
-      await finalizeRound(env, row, row.bet, { recovered: true, stuckRefund: true }, 1);
+      // re-read after the claim: a last move may have changed the state
+      const fresh = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", row.id);
+      const { payout, result, multiplier } = abandonedOutcome({ ...fresh, status: row.status });
+      await finalizeRound(env, row, payout, result, multiplier);
     } catch {
       continue;
     }
@@ -468,37 +541,7 @@ export async function handleHiloGuess(env, user, body) {
 
 export async function bjSettle(env, user, round, state, outcomeOverride = "") {
   if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
-  const dealer = [...(state.dealer || [])];
-  const deck = [...(state.deck || [])];
-  if (!outcomeOverride && !G.bjIsBlackjack(state.player) && !G.bjIsBlackjack(dealer)) {
-    while (G.bjValue(dealer).total < 17 && deck.length) dealer.push(deck.shift());
-  }
-  const payout = G.bjPayout(round.bet, state.player, dealer);
-  const pv = G.bjValue(state.player).total;
-  const dv = G.bjValue(dealer).total;
-  let outcome = outcomeOverride;
-  if (!outcome) {
-    outcome =
-      pv > 21
-        ? "bust"
-        : G.bjIsBlackjack(state.player)
-          ? "blackjack"
-          : dv > 21 || pv > dv
-            ? "win"
-            : pv === dv
-              ? "push"
-              : "lose";
-  }
-  const result = {
-    player: state.player,
-    dealer,
-    playerValue: pv,
-    dealerValue: dv,
-    outcome,
-    win: payout > round.bet,
-    blackjack: G.bjIsBlackjack(state.player),
-  };
-  const multiplier = round.bet ? Math.round((payout / round.bet) * 10000) / 10000 : 0;
+  const { payout, result, multiplier } = bjResolve(round.bet, state, outcomeOverride);
   await finalizeRound(env, round, payout, result, multiplier);
   const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
   await processQueue(env);

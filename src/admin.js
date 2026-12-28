@@ -297,13 +297,14 @@ export async function handleAdminAction(env, user, body) {
         env.DB.prepare(
           "UPDATE withdrawals SET status = 'rejected' WHERE id = ? AND status IN ('queued', 'review') AND COALESCE(grant_state, '') NOT IN ('unknown', 'sent')"
         ).bind(id),
-        env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ?").bind(
+        // credit only if the status change above applied
+        env.DB.prepare("UPDATE wallets SET chips = chips + ?, updated_at = ? WHERE user_id = ? AND changes() = 1").bind(
           row.chips,
           rejectedAt,
           row.user_id
         ),
         env.DB.prepare(
-          "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) VALUES (?, ?, 'withdraw_refund', ?, ?, ?, ?, ?)"
+          "INSERT INTO ledger (id, user_id, kind, delta, ref, note, created_at, idem) SELECT ?, ?, 'withdraw_refund', ?, ?, ?, ?, ? WHERE changes() = 1"
         ).bind(randomId(), row.user_id, row.chips, id, "Возврат отклонённой заявки на вывод", rejectedAt, `wd-refund:${id}`),
       ]);
       if (!rejection[0]?.meta?.changes) throw new HttpError("Заявку уже нельзя отклонить", 409);
