@@ -12,6 +12,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const GAMES = [
   { id: "crash", name: "Crash", sub: "Успей забрать до краша", tag: "до 1000x", icon: "i-crash", wide: true },
+  { id: "road", name: "Переход Clover", sub: "Шаг вперёд или забрать", tag: "новое", icon: "i-crash" },
+  { id: "tower", name: "Башня", sub: "Этаж за этажом", tag: "новое", icon: "i-bomb" },
+  { id: "scratch", name: "Скретч-билет", sub: "Сотри и найди три", tag: "до 50x", icon: "i-cards" },
   { id: "dice", name: "Dice", sub: "Порог и множитель", tag: "шанс до 98%", icon: "i-dice" },
   { id: "mines", name: "Mines", sub: "Открывай клетки", tag: "5×5", icon: "i-bomb" },
   { id: "slots", name: "Slots", sub: "Три барабана", tag: "RTP 94.8%", icon: "i-slots" },

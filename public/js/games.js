@@ -36,6 +36,7 @@ function applyRebet(game) {
   else if (game === "mines") Object.assign(S.mines, { bet: last.bet, mines: last.mines });
   else if (game === "roulette") S.roulette.bets = JSON.parse(JSON.stringify(last.bets || []));
   else if (game === "crash") S.crash.bet = last.bet;
+  else if (LADDER_GAMES.includes(game)) { ladder.bet = last.bet; ladder.level[game] = last.level; }
   renderGame();
   toast("Ставка повторена — жми кнопку игры");
 }
@@ -71,7 +72,7 @@ function scheduleFeeRefresh() {
   }, ms);
 }
 
-const groups = {cards:["blackjack","hilo","suit","duel"], table:["dice","roulette","upgrade","wheel"], arcade:["crash","mines","slots","cases","pickaxe","plinko"]};
+const groups = {cards:["blackjack","hilo","suit","duel"], table:["dice","roulette","upgrade","wheel"], arcade:["road","tower","scratch","crash","mines","slots","cases","pickaxe","plinko"]};
 
 function filterCatalog(key) {
   const ids = groups[key];
@@ -140,6 +141,7 @@ function renderGame() {
   else if (S.game === "roulette") renderRoulette();
   else if (S.game === "blackjack") renderBlackjack();
   else if (S.game === "hilo") renderHilo();
+  else if (LADDER_GAMES.includes(S.game)) renderLadder();
   else if (MODERN_GAMES.includes(S.game)) renderModern();
 }
 

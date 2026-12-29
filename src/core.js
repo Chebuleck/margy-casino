@@ -198,6 +198,15 @@ export function sanitizeRound(row) {
     base.serverSeed = row.server_seed;
   } else if (row.game === "crash") {
     base.state = { startAt: state.startAt || 0, autoTarget: state.autoTarget || 0 };
+  } else if (row.game === "road" || row.game === "tower") {
+    // traps stay on the server until the round is over
+    base.state = {
+      level: state.level,
+      maxPayout: row.max_payout,
+      picks: state.picks || [],
+      multiplier: state.multiplier || 1,
+      nextMultiplier: state.nextMultiplier || 0,
+    };
   } else if (row.game === "mines") {
     base.state = {
       mines: state.mines,

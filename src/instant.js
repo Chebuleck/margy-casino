@@ -25,7 +25,43 @@ export const INSTANT_TABLES = {
   wheel: { sectors: [5, 0, 1.1, 0, 1.5, 0, 1.1, 0, 2, 0, 1.1, 0, 1.5, 0, 1.1, 0, 2, 1.1, 1.5, 0] },
   suit: { color: 1.92, suit: 3.84 },
   duel: { side: 2, tieRefund: 0.5, tie: 12 },
+  // ladder games: survive each step with chance safe[0] / safe[1], payout rtp / chance so far
+  road: { rtp: 0.97, steps: 12, levels: { easy: { name: "Тихая улица", safe: [9, 10] }, mid: { name: "Проспект", safe: [4, 5] }, hard: { name: "Трасса", safe: [13, 20] } } },
+  tower: { rtp: 0.97, steps: 8, levels: { easy: { name: "Легко", safe: [3, 4] }, mid: { name: "Средне", safe: [2, 3] }, hard: { name: "Сложно", safe: [1, 2] } } },
+  // [multiplier, weight out of 1000, symbol]: match three of the symbol
+  scratch: { prizes: [[0, 629, ""], [1, 200, "candy"], [2, 110, "bauble"], [5, 40, "gift"], [10, 18, "star"], [50, 3, "clover"]] },
 };
+
+export const LADDER_GAMES = ["road", "tower"];
+
+export function ladderMultiplier(game, level, steps) {
+  const { rtp, levels } = INSTANT_TABLES[game];
+  const [safe, total] = levels[level].safe;
+  return Math.floor((rtp * total ** steps * 100) / safe ** steps + 1e-7) / 100;
+}
+
+// One hidden outcome per step: road — is the car there; tower — which tile is the trap.
+export function ladderTraps(game, level, floats) {
+  const [safe, total] = INSTANT_TABLES[game].levels[level].safe;
+  return floats.map((f) => (game === "road" ? f >= safe / total : Math.floor(f * total)));
+}
+
+function shuffled(items, floats) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(floats.shift() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// Nine cells: three of the winning symbol, or no three alike.
+function scratchCells(symbol, floats) {
+  const others = INSTANT_TABLES.scratch.prizes.map((p) => p[2]).filter((s) => s && s !== symbol);
+  const rest = shuffled(others.flatMap((s) => [s, s]), floats);
+  const cells = symbol ? [symbol, symbol, symbol, ...rest.slice(0, 6)] : rest.slice(0, 9);
+  return shuffled(cells, floats);
+}
 
 export const SUITS = ["♠", "♥", "♦", "♣"];
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
@@ -47,6 +83,16 @@ const card = (rankFloat, suitFloat) => {
 // Each game: parse() validates the player's choice (null = invalid),
 // draws = floats needed, play() returns the multiplier and the public result.
 export const INSTANT_GAMES = {
+  scratch: {
+    draws: 18,
+    parse: () => ({}),
+    play([first, ...rest]) {
+      const { prizes } = INSTANT_TABLES.scratch;
+      const prize = pickWeighted(first, prizes.map((p) => p[1]));
+      const [multiplier, , symbol] = prizes[prize];
+      return { multiplier, result: { prize, symbol, cells: scratchCells(symbol, rest) } };
+    },
+  },
   upgrade: {
     draws: 1,
     parse: (body) => (INSTANT_TABLES.upgrade.targets.includes(body.target) ? { target: body.target } : null),

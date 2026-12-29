@@ -27,7 +27,7 @@ test("edge draws stay inside the tables", () => {
     for (const [name, game] of Object.entries(INSTANT_GAMES)) {
       const params = game.parse({ target: 2, case: "gold", pick: name === "suit" ? "red" : "tie" });
       const { multiplier } = game.play(Array(game.draws).fill(f), params);
-      assert.ok(Number.isFinite(multiplier) && multiplier >= 0 && multiplier <= 20, `${name}: ${multiplier}`);
+      assert.ok(Number.isFinite(multiplier) && multiplier >= 0 && multiplier <= (name === "scratch" ? 50 : 20), `${name}: ${multiplier}`);
     }
   }
 });
