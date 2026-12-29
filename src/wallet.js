@@ -388,7 +388,7 @@ export async function statePayload(env, user, extra = {}) {
     q.all(env.DB, "SELECT * FROM rounds WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 25", fresh.id),
     q.all(env.DB, `SELECT * FROM rounds WHERE rowid IN (
       SELECT MAX(rowid) FROM rounds WHERE user_id = ? AND status = 'running'
-      AND game IN ('crash','mines','blackjack','hilo') AND COALESCE(demo,0) = ?
+      AND game IN ('crash','mines','blackjack','hilo','road','tower') AND COALESCE(demo,0) = ?
       GROUP BY game)`, fresh.id, fresh.demo_mode ? 1 : 0),
     q.all(
       env.DB,

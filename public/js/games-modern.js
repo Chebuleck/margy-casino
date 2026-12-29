@@ -1,7 +1,7 @@
 // games-modern.js — one-shot games: Upgrade, Cases, Pickaxe, Plinko, Wheel,
 // Suit and Card duel. Odds come from S.data.config.games (src/instant.js).
 
-const MODERN_GAMES = ["upgrade", "cases", "pickaxe", "plinko", "wheel", "suit", "duel"];
+const MODERN_GAMES = ["upgrade", "cases", "pickaxe", "plinko", "wheel", "suit", "duel", "scratch"];
 const modern = {
   bet: 20, busy: false, last: {},
   pick: { upgrade: 2, cases: "wood", suit: "red", duel: "left" },
@@ -19,6 +19,85 @@ function optionButtons(game, options) {
 }
 
 // ---- Artwork (all inline SVG, so it scales and needs no downloads) ----
+
+const SCRATCH_PRIZES = {
+  candy: `<path d="M17 42V18a10 10 0 0 1 20 0v3" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/><path d="M17 42V18a10 10 0 0 1 20 0v3" fill="none" stroke="#e2475a" stroke-width="9" stroke-dasharray="6 7"/>`,
+  bauble: `<rect x="19" y="6" width="10" height="8" rx="2" fill="#ffc053"/><circle cx="24" cy="28" r="15" fill="#4a90ff"/><path d="M10 26q14 8 28 0" fill="none" stroke="#cfe4ff" stroke-width="3"/><circle cx="18" cy="22" r="4" fill="#fff" opacity=".6"/>`,
+  gift: `<rect x="9" y="20" width="30" height="21" rx="3" fill="#2fbf86"/><rect x="7" y="14" width="34" height="9" rx="3" fill="#43d79c"/><path d="M21 14h6v27h-6z" fill="#ffd465"/><path d="M24 14c-12-12-16 2 0 0 16 2 12-12 0 0z" fill="#ffc053"/>`,
+  star: `<path d="M24 4l6 13 14 2-10 10 3 14-13-7-13 7 3-14L4 19l14-2z" fill="#ffd465" stroke="#b9791c" stroke-width="2" stroke-linejoin="round"/>`,
+  clover: `<g fill="#43d79c" stroke="#11715a" stroke-width="2">${[0, 90, 180, 270].map((a) => `<path transform="rotate(${a} 24 24)" d="M24 23C14 18 12 5 19 5c3 0 5 3 5 5 0-2 2-5 5-5 7 0 5 13-5 18z"/>`).join("")}</g><circle cx="24" cy="24" r="4" fill="#ffd465"/>`,
+};
+const prizeArt = (symbol) => `<svg viewBox="0 0 48 48" aria-hidden="true">${SCRATCH_PRIZES[symbol]}</svg>`;
+
+function ticket(table, result) {
+  const cells = result?.cells || Array(9).fill("");
+  return `<div class="ticket"><div class="ticket-head">С новым 2027 годом</div>
+    <div class="ticket-field">${cells.map((s) => `<span class="${result && s === result.symbol ? "win" : ""}">${s ? prizeArt(s) : "?"}</span>`).join("")}</div></div>`;
+}
+
+// Silver layer over the prizes; resolves once enough is scratched off.
+function scratchOff(stage) {
+  return new Promise((resolve) => {
+    const field = $(".ticket-field", stage);
+    const canvas = document.createElement("canvas");
+    canvas.className = "ticket-cover";
+    canvas.setAttribute("aria-label", "Защитный слой, сотри пальцем");
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = field.clientWidth, h = field.clientHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    field.append(canvas);
+    const g = canvas.getContext("2d", { willReadFrequently: true });
+    g.scale(dpr, dpr);
+    const silver = g.createLinearGradient(0, 0, w, h);
+    [["#b9c4cf", 0], ["#eef3f7", 0.35], ["#aab6c2", 0.55], ["#dfe6ec", 0.8], ["#9aa7b4", 1]].forEach(([c, at]) => silver.addColorStop(at, c));
+    g.fillStyle = silver;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#6b7884";
+    g.font = "700 16px system-ui";
+    g.textAlign = "center";
+    g.fillText("Сотри пальцем", w / 2, h / 2 + 5);
+    g.globalCompositeOperation = "destination-out";
+    g.lineWidth = 34;
+    g.lineCap = g.lineJoin = "round";
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "ticket-all";
+    all.textContent = "Открыть всё";
+    stage.append(all);
+    let last = null, strokes = 0, finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearInterval(watch);
+      all.remove();
+      canvas.classList.add("gone");
+      setTimeout(() => { canvas.remove(); resolve(); }, 350);
+    };
+    // leaving the game must not leave the round hanging
+    const watch = setInterval(() => { if (!canvas.isConnected || S.game !== "scratch") finish(); }, 300);
+    const cleared = () => {
+      const data = g.getImageData(0, 0, canvas.width, canvas.height).data;
+      let open = 0, total = 0;
+      for (let i = 3; i < data.length; i += 64) { total++; if (data[i] < 40) open++; }
+      return open / total;
+    };
+    const rub = (event) => {
+      const box = canvas.getBoundingClientRect();
+      const x = event.clientX - box.left, y = event.clientY - box.top;
+      g.beginPath();
+      g.moveTo(last ? last[0] : x, last ? last[1] : y);
+      g.lineTo(x + 0.1, y);
+      g.stroke();
+      last = [x, y];
+      if (++strokes % 8 === 0) { buzz(8); if (cleared() > 0.55) finish(); }
+    };
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); last = null; rub(e); });
+    canvas.addEventListener("pointermove", (e) => { if (e.buttons || e.pointerType === "touch") rub(e); });
+    canvas.addEventListener("pointerup", () => { if (cleared() > 0.55) finish(); });
+    all.addEventListener("click", finish);
+  });
+}
 
 const CASE_STEP = 100; // item width + gap, keep in sync with .case-item / .case-strip
 const CASE_WIN = 30; // position of the real drop in the strip
@@ -142,6 +221,7 @@ const RING = 2 * Math.PI * 92;
 
 // Stage markup: idle when result is null, finished state otherwise.
 const modernStage = {
+  scratch: (t, result) => ticket(t, result),
   upgrade(t, result) {
     const target = result?.target ?? modern.pick.upgrade;
     const chance = t.rtp / target;
@@ -195,6 +275,7 @@ function decorateStage(stage, multiplier) {
 }
 
 const modernControls = {
+  scratch: (t) => `<div class="mg-odds">${t.prizes.filter((p) => p[0]).map(([m, , s]) => `<span class="with-art">${prizeArt(s)}три = ${mult(m)}</span>`).join("")}</div>`,
   upgrade: (t) => optionButtons("upgrade", t.targets.map((m) => [m, mult(m), (t.rtp / m * 100).toFixed(1) + "%"])),
   cases: (t) => optionButtons("cases", Object.entries(t).map(([id, c]) => [id, c.name, "до " + mult(Math.max(...c.drops.map((d) => d[0])))])) +
     `<div class="mg-odds">${t[modern.pick.cases].drops.map(([m, w]) => `<span style="border-color:${tierColor(m)}">${mult(m)} · ${w / 10}%</span>`).join("")}</div>`,
@@ -218,7 +299,7 @@ function renderModern() {
   const table = cfg.games[game];
   const body = $("#game-body");
   const last = modern.last[game];
-  const action = { cases: "Открыть кейс", pickaxe: "Копать", plinko: "Бросить шарик", suit: "Открыть карту", duel: "Раздать" }[game] || "Крутить";
+  const action = { cases: "Открыть кейс", pickaxe: "Копать", plinko: "Бросить шарик", scratch: "Купить билет", suit: "Открыть карту", duel: "Раздать" }[game] || "Крутить";
   body.innerHTML = `
     <div class="mg-stage" data-game="${game}">${modernStage[game](table, last?.result ?? null)}</div>
     <div id="mg-banner">${last ? modernBanner(last) : ""}</div>
@@ -271,6 +352,12 @@ async function flipCard(flip, card) {
 }
 
 const modernAnimate = {
+  async scratch(stage, t, result) {
+    stage.innerHTML = ticket(t, result);
+    $$(".ticket-field span", stage).forEach((s) => s.classList.remove("win"));
+    await scratchOff(stage);
+    stage.innerHTML = ticket(t, result);
+  },
   async upgrade(stage, t, result) {
     stage.innerHTML = modernStage.upgrade(t, { ...result, point: 0 });
     stage.classList.add("live");
@@ -367,13 +454,13 @@ async function playModern() {
     const table = data.config.games[game];
     const stage = S.game === game ? $(".mg-stage") : null;
     // The balance is applied after the animation so it does not give the result away.
-    if (stage && !reduceMotion()) await modernAnimate[game](stage, table, data.round.result);
+    if (stage && (game === "scratch" || !reduceMotion())) await modernAnimate[game](stage, table, data.round.result);
     modern.last[game] = data.round;
     apply(data);
     if (S.game === game) {
       const final = $(".mg-stage");
       // Keep the animated picture; only still views need a redraw.
-      if (reduceMotion() || final !== stage) final.innerHTML = modernStage[game](table, data.round.result);
+      if ((reduceMotion() && game !== "scratch") || final !== stage) final.innerHTML = modernStage[game](table, data.round.result);
       decorateStage(final, data.round.result.multiplier);
       $("#mg-banner").innerHTML = modernBanner(data.round);
     }
@@ -406,6 +493,7 @@ function verifyModern(round, stream) {
   if (round.game === "plinko") ok = r.path.every((v, i) => (stream[i] < 0.5 ? 0 : 1) === v);
   if (round.game === "wheel") ok = Math.floor(stream[0] * t.sectors.length) === r.index;
   if (round.game === "suit") ok = card(stream[0], stream[1]) === shown(r.card);
+  if (round.game === "scratch") ok = weighted(stream[0], t.prizes.map((p) => p[1])) === r.prize;
   if (round.game === "duel") ok = card(stream[0], stream[1]) === shown(r.left) && card(stream[2], stream[3]) === shown(r.right);
   return `исход: ${ok ? "совпал ✓" : "не совпал ✗"}`;
 }

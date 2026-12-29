@@ -258,6 +258,11 @@ async function verifyRound(round) {
     const same = deck.every((v, i) => v === serverDeck[i]);
     lines.push(`мины: ${deck.filter(Boolean).map((v, i) => v ? i : null).filter((v) => v !== null).join(", ")} ${same ? "✓" : "✗"}`);
   }
+  if (LADDER_GAMES.includes(round.game)) {
+    const [safe, total] = S.data.config.games[round.game].levels[round.result.level].safe;
+    const same = (round.result.traps || []).every((v, i) => v === (round.game === "road" ? stream[i] >= safe / total : Math.floor(stream[i] * total)));
+    lines.push(`ловушки: ${same ? "совпали ✓" : "не совпали ✗"}`);
+  }
   if (MODERN_GAMES.includes(round.game)) lines.push(verifyModern(round, stream));
   return lines.join("\n");
 }

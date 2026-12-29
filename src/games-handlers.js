@@ -2,7 +2,7 @@ import { q, config, nowSec, nowMs, dayKey, json, HttpError, ensureWallet, appRow
 import { debitChips, creditChips, checkBet, checkDaily, dailyLimit, reserveExposure, releaseExposure, availableCap, processQueue, statePayload, reserveState } from "./wallet.js";
 import { floatStream, sha256Hex, randomHex } from "./fair.js";
 import * as G from "./games.js";
-import { INSTANT_GAMES } from "./instant.js";
+import { INSTANT_GAMES, INSTANT_TABLES, LADDER_GAMES, ladderMultiplier, ladderTraps } from "./instant.js";
 import { randomId } from "./crypto.js";
 
 export async function crashDeadline(row) {
@@ -114,7 +114,7 @@ export async function settleStuckInstant(env) {
   const rows =
     (await q.all(
       env.DB,
-      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette', 'coinflip', 'upgrade', 'cases', 'pickaxe', 'plinko', 'wheel', 'suit', 'duel') AND status = 'running' AND created_at < ? LIMIT 20",
+      "SELECT * FROM rounds WHERE game IN ('dice', 'slots', 'roulette', 'coinflip', 'upgrade', 'cases', 'pickaxe', 'plinko', 'wheel', 'suit', 'duel', 'scratch') AND status = 'running' AND created_at < ? LIMIT 20",
       nowSec() - 120
     )).results || [];
   for (const row of rows) {
@@ -190,6 +190,11 @@ function abandonedOutcome(row) {
       return { payout: Math.floor(row.bet * multiplier), result, multiplier };
     }
   }
+  if (row.status === "running" && LADDER_GAMES.includes(row.game) && state.picks?.length) {
+    const multiplier = ladderMultiplier(row.game, state.level, state.picks.length);
+    const result = { level: state.level, picks: state.picks, traps: state.traps, multiplier, win: true, cashed: true, ...flags };
+    return { payout: Math.floor(row.bet * multiplier), result, multiplier };
+  }
   return { payout: row.bet, result: { ...flags, stuckRefund: true }, multiplier: 1 };
 }
 
@@ -197,7 +202,7 @@ export async function settleStuckRounds(env) {
   const rows =
     (await q.all(
       env.DB,
-      "SELECT * FROM rounds WHERE game IN ('blackjack', 'mines', 'hilo') AND status IN ('running', 'settling') AND created_at < ? LIMIT 20",
+      "SELECT * FROM rounds WHERE game IN ('blackjack', 'mines', 'hilo', 'road', 'tower') AND status IN ('running', 'settling') AND created_at < ? LIMIT 20",
       nowSec() - 600
     )).results || [];
   for (const row of rows) {
@@ -1021,4 +1026,73 @@ export async function handleCrashCashout(env, user, body) {
   const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", round.id);
   await processQueue(env);
   return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+// ---- Ladder games ("road", "tower"): go one step further or take the money. ----
+
+async function ladderRound(env, user, game, id) {
+  const round = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ? AND user_id = ? AND game = ?", String(id || ""), user.id, game);
+  if (!round) throw new HttpError("Игра не найдена", 404);
+  if (round.status !== "running") throw new HttpError("Игра уже завершена", 409);
+  return round;
+}
+
+async function ladderReply(env, user, id) {
+  const row = await q.one(env.DB, "SELECT * FROM rounds WHERE id = ?", id);
+  return statePayload(env, user, { round: sanitizeRound(row) });
+}
+
+async function ladderFinish(env, user, round, payout, result, multiplier) {
+  if (!(await claimRound(env, round.id))) throw new HttpError("Игра уже завершена", 409);
+  await finalizeRound(env, round, payout, result, multiplier);
+  await processQueue(env);
+  return ladderReply(env, user, round.id);
+}
+
+export async function handleLadderStart(env, user, game, body) {
+  const level = String(body.level || "");
+  if (!Object.hasOwn(INSTANT_TABLES[game].levels, level)) throw new HttpError("Выбери сложность", 400);
+  const running = await q.one(env.DB, "SELECT id FROM rounds WHERE user_id = ? AND game = ? AND status = 'running'", user.id, game);
+  if (running) throw new HttpError("Сначала завершите текущую игру", 409, "busy");
+  const started = await beginRound(env, user, game, body.bet, body.idem, { state: { level, picks: [] } });
+  if (started.reused) return statePayload(env, user, { round: sanitizeRound(started.round) });
+  const floats = await floatStream(started.fair.serverSeed, started.fair.clientSeed, started.fair.nonce, INSTANT_TABLES[game].steps);
+  const state = { level, picks: [], multiplier: 1, nextMultiplier: ladderMultiplier(game, level, 1), traps: ladderTraps(game, level, floats) };
+  await q.run(env.DB, "UPDATE rounds SET state_json = ? WHERE id = ?", JSON.stringify(state), started.round.id);
+  return ladderReply(env, user, started.round.id);
+}
+
+export async function handleLadderStep(env, user, game, body) {
+  const round = await ladderRound(env, user, game, body.id);
+  const state = JSON.parse(round.state_json || "{}");
+  if (!Array.isArray(state.traps)) throw new HttpError("Раунд не готов", 409);
+  const at = state.picks.length;
+  // the client says which step it means, so a repeated tap cannot take two
+  if (Number(body.step) !== at) throw new HttpError("Этот шаг уже сделан", 409);
+  const tiles = INSTANT_TABLES[game].levels[state.level].safe[1];
+  const tile = game === "tower" ? Number(body.tile) : 0;
+  if (game === "tower" && !(Number.isInteger(tile) && tile >= 0 && tile < tiles)) throw new HttpError("Такой плитки нет", 400);
+  const hit = game === "road" ? state.traps[at] : state.traps[at] === tile;
+  const picks = [...state.picks, tile];
+  if (hit) {
+    return ladderFinish(env, user, round, 0, { level: state.level, picks, traps: state.traps, hit: at, multiplier: 0, win: false }, 0);
+  }
+  const multiplier = ladderMultiplier(game, state.level, picks.length);
+  if (picks.length >= INSTANT_TABLES[game].steps) {
+    const result = { level: state.level, picks, traps: state.traps, multiplier, win: true, cleared: true };
+    return ladderFinish(env, user, round, Math.floor(round.bet * multiplier), result, multiplier);
+  }
+  const next = { ...state, picks, multiplier, nextMultiplier: ladderMultiplier(game, state.level, picks.length + 1) };
+  const saved = await q.run(env.DB, "UPDATE rounds SET state_json = ? WHERE id = ? AND status = 'running' AND state_json = ?", JSON.stringify(next), round.id, round.state_json);
+  if (saved.meta.changes !== 1) throw new HttpError("Этот шаг уже сделан", 409);
+  return ladderReply(env, user, round.id);
+}
+
+export async function handleLadderCashout(env, user, game, body) {
+  const round = await ladderRound(env, user, game, body.id);
+  const state = JSON.parse(round.state_json || "{}");
+  if (!state.picks?.length) throw new HttpError("Сначала сделайте хотя бы один шаг", 400);
+  const multiplier = ladderMultiplier(game, state.level, state.picks.length);
+  const result = { level: state.level, picks: state.picks, traps: state.traps, multiplier, win: true, cashed: true };
+  return ladderFinish(env, user, round, Math.floor(round.bet * multiplier), result, multiplier);
 }
