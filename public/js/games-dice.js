@@ -37,8 +37,6 @@ function renderDice() {
         <div class="dice-hint" id="dice-hint"></div>
       </div>
       <div id="dice-banner"></div>
-      <div class="field mt14"><span>Ставка</span></div>
-      ${betRow("dice-bet", d.bet, cfg.minBet, cfg.maxBet)}
     </div>
     <div class="panel">
       <div class="field">
@@ -56,8 +54,11 @@ function renderDice() {
       </div>
       <p class="sheet-note">При равенстве ставка проигрывает. Для расчёта выплаты шанс округляется до целого процента. Действует лимит выплаты.</p>
     </div>
-    <md-filled-button class="btn btn-primary btn-lg" id="dice-roll">Бросить</md-filled-button>
-    ${rebetBtn("dice")}`;
+    <div class="game-dock">
+      ${betRow("dice-bet", d.bet, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="dice-roll">Бросить</md-filled-button>
+      ${rebetBtn("dice")}
+    </div>`;
 
   const input = $("#dice-bet", body);
   const clampBet = wireBetRow(body, "dice-bet", (v) => {

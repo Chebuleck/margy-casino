@@ -305,10 +305,11 @@ function renderModern() {
     <div id="mg-banner">${last ? modernBanner(last) : ""}</div>
     <div class="panel mt14 mg-panel" data-game="${game}">
       ${modernControls[game](table)}
-      <div class="field mt14"><span>Ставка</span></div>
-      ${betRow("mg-bet", modern.bet, cfg.minBet, cfg.maxBet)}
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="mg-play">${action}</md-filled-button>
       <p class="sheet-note">Лимит выплаты — ${fmt(cfg.maxWin)} фишек.</p>
+    </div>
+    <div class="game-dock mg-dock" data-game="${game}">
+      ${betRow("mg-bet", modern.bet, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="mg-play">${action}</md-filled-button>
     </div>`;
   wireBetRow(body, "mg-bet", (v) => {
     modern.bet = v;

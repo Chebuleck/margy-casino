@@ -8,7 +8,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css?v=b0eca09c">
-<link rel="stylesheet" href="/clover.css?v=b36e96d7">
+<link rel="stylesheet" href="/clover.css?v=3de59829">
 <link rel="stylesheet" href="/themes.css?v=47717e49">
 </head>
 <body>
@@ -52,7 +52,7 @@
   <div class="welcome-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
     <div class="welcome-logo"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M228 120c0 22.63-6 36.72-17.93 41.87a27.3 27.3 0 0 1-11 2.13a41.8 41.8 0 0 1-8.4-.93a4.05 4.05 0 0 1-2.52-1.64a368.5 368.5 0 0 0-47.75-55.26a8 8 0 0 0-11 11.62c14.84 13.91 64.13 63.49 78.32 120.27a8 8 0 0 1-5.82 9.7a8 8 0 0 1-1.9.24a8 8 0 0 1-7.75-6.06c-4.12-16.47-11.65-32.48-20.46-47.09a25.9 25.9 0 0 1-1.9 7.21C164.72 214 150.63 220 128 220s-36.72-6-41.88-17.94c-5.45-12.58-.39-30.82 15-54.21c.68-1 1.36-2 2-3l-3 2C82.84 158.27 68.35 164 56.89 164a27.3 27.3 0 0 1-11-2.13C34 156.72 28 142.63 28 120s6-36.72 17.93-41.88c12.59-5.45 30.83-.39 54.22 15l3 2l-2-3c-15.41-23.39-20.47-41.63-15-54.22C91.28 26 105.37 20 128 20s36.72 6 41.88 17.93c5.45 12.59.39 30.83-15 54.22q-1 1.53-2 3l3-2c23.39-15.41 41.63-20.47 54.22-15C222 83.28 228 97.37 228 120" fill="currentColor"/></svg></div>
     <h2 id="welcome-title">Добро пожаловать в Clover</h2>
-    <p class="welcome-sub">14 игр и дуэли на Арене. Для знакомства включи «Демо» вверху экрана.</p>
+    <p class="welcome-sub">17 игр и дуэли на Арене. Для знакомства включи «Демо» вверху экрана.</p>
     <ul class="welcome-feats">
       <li><b>Демо</b> использует бесплатные фишки и не меняет баланс Margy.</li>
       <li><b>Пополнение</b> списывает коины Margy. За 1 коин ты получишь 1 фишку.</li>
@@ -116,6 +116,7 @@
         <md-filled-tonal-button class="btn btn-tonal" id="hero-deposit">Пополнить</md-filled-tonal-button>
         <button type="button" class="limit-link" id="limit-link" hidden><span>Лимит на сегодня</span><strong id="remaining-limit"></strong><progress id="remaining-bar" aria-label="Остаток дневного лимита"></progress></button>
       </div>
+      <button type="button" class="resume" id="resume-game" hidden><img alt="" width="64" height="46"><span><small>Продолжить</small><b></b></span><i aria-hidden="true">›</i></button>
       <div class="pause-banner" id="pause-banner" hidden></div>
       <div id="holiday" class="holiday" hidden><div><b>С наступающим!</b><small>Бейдж «2027» можно забрать только до 10 января</small></div><button type="button" id="holiday-claim">Забрать</button></div>
       <details id="quests" class="quests" hidden><summary></summary><div id="quest-list"></div></details>
@@ -424,13 +425,12 @@
   <header class="gamebar">
     <md-icon-button class="iconbtn" id="game-back" aria-label="Назад к играм"><svg><use href="#i-back"/></svg></md-icon-button>
     <div class="game-title" id="game-title"></div>
-    <span class="demo-badge" id="game-demo-badge" hidden>ДЕМО</span>
-    <div class="game-balance"><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
+    <div class="game-balance"><span class="demo-badge" id="game-demo-badge" hidden>демо</span><span id="game-chips">0</span><span class="dot chip-dot"></span></div>
+    <div class="game-tools">
+      <button type="button" id="game-rules" aria-label="Как играть"><svg><use href="#i-help"/></svg></button>
+      <button type="button" id="game-fav" aria-label="В избранное" aria-pressed="false"><svg><use href="#i-star"/></svg></button>
+    </div>
   </header>
-  <div class="game-tools">
-    <button type="button" id="game-rules"><svg aria-hidden="true"><use href="#i-help"/></svg>Как играть</button>
-    <button type="button" id="game-fav" aria-pressed="false"><svg aria-hidden="true"><use href="#i-star"/></svg><span>В избранное</span></button>
-  </div>
   <div id="game-body" class="game-body"></div>
 </section>
 
@@ -458,16 +458,16 @@
 <script src="/md.js?v=ba9f1052"></script>
 <script src="/js/core.js?v=21fdb0af"></script>
 <script src="/js/games.js?v=1e915b96"></script>
-<script src="/js/games-dice.js?v=3961398c"></script>
-<script src="/js/games-crash.js?v=05c43a2b"></script>
-<script src="/js/games-mines.js?v=33124b1f"></script>
-<script src="/js/games-ladder.js?v=05cc2db5"></script>
-<script src="/js/games-slots.js?v=85ca1978"></script>
-<script src="/js/games-cards.js?v=b31c7a2c"></script>
-<script src="/js/games-modern.js?v=8961467e"></script>
-<script src="/js/games-roulette.js?v=abcbc223"></script>
+<script src="/js/games-dice.js?v=3f617dbe"></script>
+<script src="/js/games-crash.js?v=a0a8e293"></script>
+<script src="/js/games-mines.js?v=17fe3f5d"></script>
+<script src="/js/games-ladder.js?v=c6ef0778"></script>
+<script src="/js/games-slots.js?v=846dc50d"></script>
+<script src="/js/games-cards.js?v=0f5eb87f"></script>
+<script src="/js/games-modern.js?v=60d63934"></script>
+<script src="/js/games-roulette.js?v=2da04cb5"></script>
 <script src="/js/wallet.js?v=fed7ed8f"></script>
-<script src="/js/lobby.js?v=e51ce827"></script>
+<script src="/js/lobby.js?v=98864705"></script>
 <script src="/js/social.js?v=53c10e4f"></script>
 <script src="/js/profile.js?v=abc94276"></script>
 <script src="/js/admin.js?v=91f00f9d"></script>

@@ -14,14 +14,15 @@ function renderCrash() {
       <canvas class="crash-canvas" id="crash-canvas"></canvas>
       <div class="crash-mult"><div class="m" id="crash-mult">1.00x</div><div class="s" id="crash-status">готов к запуску</div></div>
     </div>
+    <div id="crash-banner"></div>
     <div class="panel">
-      <div class="field"><span>Ставка</span></div>
-      ${betRow("crash-bet", S.crash.bet || 20, cfg.minBet, cfg.maxBet)}
-      <md-outlined-text-field class="mt14" id="crash-auto" type="number" step="0.1" min="1.01" max="1000" label="Авто-кэшаут × (пусто — выкл)" style="width:100%"></md-outlined-text-field>
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="crash-action">Запустить</md-filled-button>
-      ${rebetBtn("crash")}
+      <md-outlined-text-field id="crash-auto" type="number" step="0.1" min="1.01" max="1000" label="Авто-кэшаут × (пусто — выкл)" style="width:100%"></md-outlined-text-field>
     </div>
-    <div id="crash-banner"></div>`;
+    <div class="game-dock">
+      ${betRow("crash-bet", S.crash.bet || 20, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="crash-action">Запустить</md-filled-button>
+      ${rebetBtn("crash")}
+    </div>`;
   S.crash.bet = S.crash.bet || 20;
   const input = $("#crash-bet", body);
   const clamp = wireBetRow(body, "crash-bet", (v) => (S.crash.bet = v));

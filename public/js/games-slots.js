@@ -16,16 +16,15 @@ function renderSlots() {
     </div>
     <div id="slots-banner">${last ? slotsBanner(last) : ""}</div>
     <div class="panel mt14">
-      <div class="field"><span>Ставка</span></div>
-      ${betRow("slots-bet", S.slots.bet, cfg.minBet, cfg.maxBet)}
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="slots-spin">Крутить</md-filled-button>
-    </div>
-    <div class="panel">
       <div class="panel-title">Выплаты за линию</div>
       <div class="paytable">
         ${Object.entries(SYMBOLS).map(([k, v]) => `<span class="pay"><b>${v}</b><em>×3 · ${[5, 7, 11, 17, 28, 60][Object.keys(SYMBOLS).indexOf(k)]}x</em></span>`).join("")}
       </div>
       <div class="paytable-note">Два одинаковых символа платят меньше, RTP ≈ 94.8%</div>
+    </div>
+    <div class="game-dock">
+      ${betRow("slots-bet", S.slots.bet, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="slots-spin">Крутить</md-filled-button>
     </div>`;
   wireBetRow(body, "slots-bet", (v) => (S.slots.bet = v));
   if (last) highlightReels(last.result.symbols);
