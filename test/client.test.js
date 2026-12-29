@@ -347,3 +347,8 @@ test("board moves: castling, en passant, promotion and piece matching",()=>{
   const r=ctx.matchPieces([{sq:"d1",type:"Q"},{sq:"d8",type:"q"}],{d8:"Q"},"d1d8");
   assert.equal(r.keep[0][0].sq,"d1"); assert.equal(r.keep[0][1].sq,"d8"); assert.equal(r.gone[0].type,"q"); assert.equal(r.born.length,0);
 });
+
+test("every one-shot game has colours, or its play button is invisible", () => {
+  const ids = vm.runInNewContext(read("js/games-modern.js").match(/const MODERN_GAMES = \[[^\]]*\]/)[0] + ";MODERN_GAMES", {});
+  for (const id of ids) assert.match(read("clover.css"), new RegExp(`\\[data-game=${id}\\]\\{--a:`), id);
+});
