@@ -84,15 +84,20 @@ function renderLadder(moved) {
     <div class="panel mt14">
       ${running ? `
         <strong>Ставка ${fmt(round.bet)} · ${escapeHtml(table.levels[level].name)}</strong>
-        ${game === "road" ? `<md-filled-button class="btn btn-primary btn-lg mt14" id="ladder-step">Шаг вперёд</md-filled-button>` : `<p class="sheet-note">Выбери плитку на подсвеченном этаже.</p>`}
-        <md-filled-tonal-button class="btn btn-tonal btn-lg mt14" id="ladder-cashout" ${picks.length ? "" : "disabled"}>Забрать ${picks.length ? fmt(take) : ""}</md-filled-tonal-button>` : `
+        ${game === "road" ? "" : `<p class="sheet-note">Выбери плитку на подсвеченном этаже.</p>`}` : `
         <div class="field"><span>Сложность</span></div>
         <div class="seg" id="ladder-level">${Object.entries(table.levels).map(([id, l]) =>
-          `<button type="button" data-level="${id}" class="${ladder.level[game] === id ? "active" : ""}">${escapeHtml(l.name)}</button>`).join("")}</div>
-        <div class="field mt14"><span>Ставка</span></div>
-        ${betRow("ladder-bet", ladder.bet, cfg.minBet, cfg.maxBet)}
-        <md-filled-button class="btn btn-primary btn-lg mt14" id="ladder-start">${round ? "Ещё раз" : "Начать"}</md-filled-button>`}
+          `<button type="button" data-level="${id}" class="${ladder.level[game] === id ? "active" : ""}">${escapeHtml(l.name)}</button>`).join("")}</div>`}
       <p class="sheet-note">Лимит выплаты — ${fmt(cfg.maxWin)} фишек.</p>
+    </div>
+    <div class="game-dock">
+      ${running ? `
+        <div class="dock-actions">
+          <md-filled-tonal-button class="btn btn-tonal btn-lg" id="ladder-cashout" ${picks.length ? "" : "disabled"}>Забрать ${picks.length ? fmt(take) : ""}</md-filled-tonal-button>
+          ${game === "road" ? `<md-filled-button class="btn btn-primary btn-lg" id="ladder-step">Шаг вперёд</md-filled-button>` : ""}
+        </div>` : `
+        ${betRow("ladder-bet", ladder.bet, cfg.minBet, cfg.maxBet)}
+        <md-filled-button class="btn btn-primary btn-lg dock-go" id="ladder-start">${round ? "Ещё раз" : "Начать"}</md-filled-button>`}
     </div>`;
   const road = $(".road", body);
   if (road) {

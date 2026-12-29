@@ -18,12 +18,24 @@ function saveIds(key, ids) {
   try { localStorage.setItem(key, JSON.stringify(ids)); } catch {}
 }
 
+function renderResume() {
+  const button = $("#resume-game");
+  if (!button) return;
+  const game = GAMES.find((g) => g.id === lobby.recent[0]);
+  button.hidden = !game;
+  if (!game) return;
+  button.dataset.game = game.id;
+  $("img", button).src = `/art/${game.id}.svg`;
+  $("b", button).textContent = game.name;
+}
+
 function renderQuickRow() {
+  renderResume();
   const row = $("#quick-row");
   if (!row) return;
-  const ids = [...lobby.fav, ...lobby.recent.filter((id) => !lobby.fav.includes(id)).slice(0, QUICK_MAX)];
+  const ids = lobby.fav;
   row.hidden = !ids.length;
-  $(".quick-title", row).textContent = lobby.fav.length ? "Избранное и недавние" : "Недавние";
+  $(".quick-title", row).textContent = "Избранное";
   $(".quick-list", row).innerHTML = ids
     .map((id) => {
       const game = GAMES.find((g) => g.id === id);
@@ -39,7 +51,7 @@ function syncFavButton() {
   const button = $("#game-fav");
   button.classList.toggle("on", on);
   button.setAttribute("aria-pressed", String(on));
-  $("span", button).textContent = on ? "В избранном" : "В избранное";
+  button.setAttribute("aria-label", on ? "Убрать из избранного" : "В избранное");
 }
 
 function noteGameOpened(id) {
@@ -157,6 +169,7 @@ async function openStats() {
 }
 
 $("#game-fav").addEventListener("click", toggleFavourite);
+$("#resume-game")?.addEventListener("click", (event) => openGame(event.currentTarget.dataset.game));
 $("#game-rules").addEventListener("click", openRules);
 $("#open-stats").addEventListener("click", openStats);
 renderQuickRow();

@@ -11,18 +11,21 @@ function renderMines() {
   const round = S.mines.round;
   const running = round && round.status === "running";
   body.innerHTML = `
+    <div id="mines-area"></div>
     <div class="panel">
       ${running ? `<strong>Ставка ${fmt(round.bet)} · Мин на поле ${Number(round.state.mines)}</strong>` : `
-      <div class="field"><span>Ставка</span></div>
-      ${betRow("mines-bet", S.mines.bet, cfg.minBet, cfg.maxBet)}
-      <div class="field mt14"><span>Мины</span></div>
+      <div class="field"><span>Мины</span></div>
       <div class="seg" id="mines-count">
-        ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}" ${S.mines.round && S.mines.round.status === "running" ? "disabled" : ""}>${m}</button>`).join("")}
-      </div>
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="mines-start">Начать</md-filled-button>
-      ${rebetBtn("mines")}`}
+        ${[3, 5, 10, 20].map((m) => `<button data-mines="${m}" class="${S.mines.mines === m ? "active" : ""}">${m}</button>`).join("")}
+      </div>`}
     </div>
-    <div id="mines-area"></div>`;
+    <div class="game-dock">
+      ${running ? "" : `
+      ${betRow("mines-bet", S.mines.bet, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="mines-start">${round ? "Ещё раз" : "Начать"}</md-filled-button>
+      ${rebetBtn("mines")}`}
+      <div class="dock-full" id="mines-actions"></div>
+    </div>`;
 
   if (!running) wireBetRow(body, "mines-bet", (v) => (S.mines.bet = v));
   $$("#mines-count button", body).forEach((b) =>
@@ -62,7 +65,8 @@ function renderMinesArea() {
   if (!area) return;
   const round = S.mines.round;
   if (!round) {
-    area.innerHTML = `<div class="empty">Выбери ставку и количество мин, затем открой первую клетку. Чем больше мин — тем выше множитель.</div>`;
+    area.innerHTML = `<div class="mines-grid">${Array.from({ length: 25 }, (_, i) => `<button class="mine-cell" aria-label="Клетка ${i + 1}" disabled></button>`).join("")}</div>
+      <p class="sheet-note">Чем больше мин, тем выше множитель.</p>`;
     return;
   }
   const running = round.status === "running";
@@ -105,23 +109,17 @@ function renderMinesArea() {
       <div class="stat"><div class="k">Открыто</div><div class="v">${picks.length} / ${25 - (state.mines || S.mines.mines)}</div></div>
     </div>
     <div class="mines-grid">${cells.join("")}</div>
-    ${running
-      ? `<md-filled-button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.min(state.maxPayout ?? Infinity, Math.floor(round.bet * mult)))}</md-filled-button>`
-      : `<md-outlined-button class="btn btn-outline btn-lg" id="mines-new">Новая игра</md-outlined-button>`}
     <div id="mines-banner"></div>`;
+
+  $("#mines-actions").innerHTML = running
+    ? `<md-filled-button class="btn btn-primary btn-lg" id="mines-cashout" ${picks.length ? "" : "disabled"}>Забрать ${fmt(Math.min(state.maxPayout ?? Infinity, Math.floor(round.bet * mult)))}</md-filled-button>`
+    : "";
 
   $$(".mine-cell[data-cell]", area).forEach((cell) =>
     cell.addEventListener("click", () => pickMine(Number(cell.dataset.cell)))
   );
   const cash = $("#mines-cashout");
   if (cash) cash.addEventListener("click", cashoutMines);
-  const again = $("#mines-new");
-  if (again)
-    again.addEventListener("click", () => {
-      S.mines.round = null;
-      renderMines();
-    });
-
   if (ended) {
     const banner = $("#mines-banner");
     if (result.win) {

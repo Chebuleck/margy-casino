@@ -47,21 +47,22 @@ function renderBlackjack() {
     </div>
     <div id="bj-banner">${round ? bjBanner(round) : ""}</div>
     <div class="panel mt14">
-      <div class="field"><span>Ставка</span></div>
+      ${running ? `<strong>Ставка ${fmt(round.bet)} фишек</strong>
+        ${playerCards.length === 2 && S.data.chips < round.bet ? '<p class="sheet-note">Для удвоения не хватает фишек.</p>' : ""}` : ""}
+      <p class="sheet-note">Блэкджек платит 3:2, дилер останавливается на 17. Лимит выплаты — ${fmt(st?.maxPayout ?? cfg.maxWin)} фишек.</p>
+    </div>
+    <div class="game-dock">
       ${running ? `
-        <strong>${fmt(round.bet)} фишек</strong>
-        <div class="bj-actions mt14">
+        <div class="bj-actions dock-actions">
           <md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-hit">Ещё</md-filled-tonal-button>
           <md-outlined-button class="btn btn-outline btn-lg" id="bj-stand">Хватит</md-outlined-button>
           ${playerCards.length === 2 ? `<md-filled-tonal-button class="btn btn-tonal btn-lg" id="bj-double"
             ${S.data.chips < round.bet ? "disabled" : ""}>Удвоить до ${fmt(round.bet * 2)}</md-filled-tonal-button>` : ""}
         </div>
-        ${playerCards.length === 2 && S.data.chips < round.bet ? '<p class="sheet-note">Для удвоения не хватает фишек.</p>' : ""}
       ` : `
         ${betRow("bj-bet", S.bj.bet, cfg.minBet, cfg.maxBet)}
-        <md-filled-button class="btn btn-primary btn-lg mt14" id="bj-start">Раздать</md-filled-button>
+        <md-filled-button class="btn btn-primary btn-lg dock-go" id="bj-start">Раздать</md-filled-button>
         ${rebetBtn("blackjack")}`}
-      <p class="sheet-note">Блэкджек платит 3:2, дилер останавливается на 17. Лимит выплаты — ${fmt(st?.maxPayout ?? cfg.maxWin)} фишек.</p>
     </div>`;
   if (!running) {
     wireBetRow(body, "bj-bet", (v) => (S.bj.bet = v));
@@ -140,15 +141,18 @@ function renderHilo() {
     </div>
     <div id="hilo-banner">${round && round.status === "settled" ? hiloBanner(round) : ""}</div>
     <div class="panel mt14">
-      <div class="field"><span>Ставка</span></div>
-      ${running ? `<strong>${fmt(round.bet)} фишек</strong>` : betRow("hilo-bet", S.hilo.bet, cfg.minBet, cfg.maxBet)}
+      ${running ? `<strong>Ставка ${fmt(round.bet)} фишек</strong>` : ""}
+      <p class="sheet-note">Туз — младшая карта, король — старшая. Три карты того же достоинства из 51 означают проигрыш.</p>
+    </div>
+    <div class="game-dock">
       ${running ? `
-      <div class="field mt14"><span>Следующая карта</span></div>
-      <div class="seg" id="hilo-guess">
+      <div class="seg dock-full" id="hilo-guess">
         ${hiloOption(round, "lower")}
         ${hiloOption(round, "higher")}
-      </div>` : `<md-filled-button class="btn btn-primary btn-lg mt14" id="hilo-start">Раздать карту</md-filled-button> ${rebetBtn("hilo")}`}
-      <p class="sheet-note">Туз — младшая карта, король — старшая. Три карты того же достоинства из 51 означают проигрыш.</p>
+      </div>` : `
+      ${betRow("hilo-bet", S.hilo.bet, cfg.minBet, cfg.maxBet)}
+      <md-filled-button class="btn btn-primary btn-lg dock-go" id="hilo-start">Раздать карту</md-filled-button>
+      ${rebetBtn("hilo")}`}
     </div>`;
   if (!running) wireBetRow(body, "hilo-bet", (v) => (S.hilo.bet = v));
   const startBtn = $("#hilo-start", body);

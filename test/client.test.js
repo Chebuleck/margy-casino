@@ -288,13 +288,13 @@ test("Hi-Lo restores the committed bet, displays capped returns and disables imp
 });
 
 test("Mines keeps picked cells disabled, respects payout cap and retains the final board", () => {
-  const area={}, banner={}, round={status:"running",bet:100,state:{picks:[0,4],mines:5,multiplier:2,maxPayout:130}};
+  const area={}, banner={}, actions={}, round={status:"running",bet:100,state:{picks:[0,4],mines:5,multiplier:2,maxPayout:130}};
   const ctx=vm.createContext({S:{mines:{round,mines:3}},fmt:String,GEM_SVG:"gem",BOMB_SVG:"bomb",
-    $:id=>id==="#mines-area"?area:id==="#mines-banner"?banner:null,$$:()=>[]});
+    $:id=>id==="#mines-area"?area:id==="#mines-banner"?banner:id==="#mines-actions"?actions:null,$$:()=>[]});
   vm.runInContext(readGames(),ctx);
   ctx.renderMinesArea();
   assert.match(area.innerHTML,/Клетка 1, открыта" disabled/);
-  assert.match(area.innerHTML,/Забрать 130/);
+  assert.match(actions.innerHTML,/Забрать 130/);
   round.status="settled";
   round.result={picks:[0,4],mines:5,hit:2,deck:[0,0,1],win:false};
   delete round.state;
@@ -303,6 +303,7 @@ test("Mines keeps picked cells disabled, respects payout cap and retains the fin
   assert.match(area.innerHTML,/Клетка 3, подрыв/);
   assert.equal(area.innerHTML.match(/mine-cell safe/g).length,2);
   assert.match(banner.innerHTML,/−100/);
+  assert.equal(actions.innerHTML,"");
 });
 
 test("Blackjack restores the hand and offers double only on two cards with enough chips", () => {

@@ -234,9 +234,10 @@ function renderRoulette() {
       </div>
       <div class="wheel-caption" id="roulette-caption">Американское колесо · 38 секторов</div>
     </div>
+    <div id="roulette-banner"></div>
     <div class="roulette-felt" id="roulette-felt"></div>
     <div class="ro-recent" id="ro-recent"></div>
-    <div class="panel roulette-controls">
+    <div class="game-dock roulette-controls">
       <div class="roulette-total-row">
         <div class="bets-total">Ставка: <b id="roulette-total">0</b> фишек</div>
         <div class="roulette-mini">
@@ -245,13 +246,11 @@ function renderRoulette() {
           ${rebetBtn("roulette")}
         </div>
       </div>
-      <div class="field"><span>Фишка</span></div>
-      <div class="quick" id="roulette-chips">
+      <div class="quick" id="roulette-chips" aria-label="Номинал фишки">
         ${[5, 10, 25, 50, 100].map((v) => `<button class="chipbtn ${S.roulette.chip === v ? "sel" : ""}" data-chip="${v}">${v}</button>`).join("")}
       </div>
-      <md-filled-button class="btn btn-primary btn-lg mt14" id="roulette-spin">Крутить колесо</md-filled-button>
-    </div>
-    <div id="roulette-banner"></div>`;
+      <md-filled-button class="btn btn-primary btn-lg dock-full" id="roulette-spin">Крутить колесо</md-filled-button>
+    </div>`;
   syncRouletteWheel();
   $$("#roulette-chips [data-chip]", body).forEach((b) =>
     b.addEventListener("click", () => {

@@ -559,3 +559,63 @@ body.challenge #quests{display:none}
 .ticket-all{border:0;background:none;color:#f4f8ff;text-decoration:underline;font:inherit;min-height:44px;padding:0 12px;cursor:pointer}
 .mg-odds .with-art svg:has(path){width:18px;height:18px}
 html[data-motion=off] :is(.road-hero,.road-hero .mascot,.road-car,.tower-tile,.ticket-field span){animation:none!important;transition:none!important}
+
+/* One-screen games: the field scrolls, bet and main button stay under the thumb. */
+#game .game-body{display:flex;flex-direction:column;padding-top:12px;padding-bottom:0}
+#game .game-body>*{flex-shrink:0;width:100%;box-sizing:border-box}
+#game .game-body>.panel:last-of-type{margin-bottom:12px}
+#game .game-dock{position:sticky;bottom:0;z-index:6;margin:auto -16px 0;width:calc(100% + 32px);padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -10px 24px #0004}
+.game-dock .quick{grid-column:1/-1;order:-1;margin:0;display:flex;flex-wrap:nowrap;gap:6px}
+.game-dock .quick .chipbtn{flex:1;min-width:0;min-height:36px;padding:0 4px}
+.game-dock .bet-row{gap:4px}
+.game-dock .stepper{width:40px;height:40px;--md-icon-button-state-layer-width:40px;--md-icon-button-state-layer-height:40px}
+.game-dock .bet-input{width:68px;flex:none;min-height:48px;font-size:18px;padding:6px 2px}
+.game-dock .btn{margin:0;min-width:0;min-height:52px}
+.game-dock>.dock-full,.game-dock>.dock-actions,.game-dock>[data-rebet],.game-dock>.roulette-total-row,.game-dock>.quick#roulette-chips{grid-column:1/-1}
+.game-dock>.dock-full:empty{display:none}
+.game-dock>#mines-actions{display:grid}
+.game-dock>#mines-actions:empty{display:none}
+.game-dock>.quick#roulette-chips{order:0}
+.game-dock .dock-actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.game-dock [data-rebet]{min-height:36px}
+.game-dock>.roulette-total-row{margin:0}
+
+.game-tools{display:flex;gap:4px;padding:0}
+.game-tools button{width:36px;height:36px;min-height:36px;padding:0;justify-content:center}
+.game-tools svg{width:18px;height:18px}
+.gamebar{gap:8px;padding-inline:10px}
+#game-title{min-width:0;font-size:17px}
+.game-balance .demo-badge{margin:0;padding:0;background:none;border:0;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--primary)}
+.game-balance:has(.demo-badge:not([hidden])){outline:1px solid color-mix(in srgb,var(--primary) 45%,transparent)}
+@media(max-width:479px){#game-title::before{display:none}}
+
+/* Lobby: compact top so the games are on screen at once. */
+#tab-games .hero-card{padding:12px 16px;gap:8px 12px}
+#tab-games .hero-value{font-size:30px;margin:0}
+#tab-games .hero-card .eyebrow{font-size:12px}
+.resume{display:flex;align-items:center;gap:12px;width:100%;margin:10px 0;padding:8px 16px 8px 10px;border:0;border-radius:18px;background:var(--primary);color:var(--on-primary);font:inherit;text-align:left;cursor:pointer}
+.resume[hidden]{display:none}
+.resume img{width:64px;height:46px;object-fit:contain}
+.resume span{flex:1;display:grid;min-width:0}
+.resume small{font-size:12px;font-weight:600;opacity:.75}
+.resume b{font-size:18px}
+.resume i{font-style:normal;font-size:28px;line-height:1}
+#tab-games .holiday{margin-block:8px;padding:8px 10px 8px 14px}
+#tab-games .holiday small{display:block;font-size:11px}
+#tab-games .holiday button{min-height:36px}
+#tab-games .quests{margin-bottom:8px}
+#tab-games .quests summary{min-height:44px}
+#tab-games .games-head{margin:10px 0 8px}
+#tab-games #catalog-filters{margin-bottom:10px}
+#tab-games #catalog-filters button{min-height:40px}
+body.compact #tab-games .hero-card{padding:10px 14px}
+.gamebar .game-balance{position:relative}
+.game-balance .demo-badge{position:absolute;top:-7px;left:10px;padding:1px 5px;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:9px;line-height:1.4}
+#game-title{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+@media(min-width:480px){#game-title{display:flex}}
+#mines-area>.sheet-note{margin:8px 0 12px;text-align:center}
+.game-dock .bj-actions.dock-actions{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+.game-dock .bj-actions #bj-double{grid-column:1/-1}
+/* a toast must not cover the bet and the main button */
+body:has(#game:not([hidden])) .toast{bottom:calc(190px + env(safe-area-inset-bottom))}
