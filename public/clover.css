@@ -71,6 +71,8 @@ body{font-family:system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nu
 .sheet-panel{max-height:88dvh;overflow-y:auto;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
 #game,#pvp-game{background:var(--bg)}.gamebar{background:var(--surface);border-bottom:1px solid var(--line)}
 #game-title{display:flex;align-items:center;gap:5px;font-size:18px}
+/* with the demo badge there is no room for the cover and a long name */
+.gamebar:has(.demo-badge:not([hidden])) #game-title::before{display:none}
 #game-title:before{content:"";width:40px;height:36px;background:var(--cover) center/contain no-repeat}
 .game-body{width:100%;margin-inline:auto;max-width:680px}
 .game-body .panel{padding:16px}
@@ -198,6 +200,7 @@ body.compact .hero-card{padding:14px}
 [data-game=wheel]{--a:#ffc53d;--b:#5b2b82}
 [data-game=suit]{--a:#ff5d73;--b:#6d1631}
 [data-game=duel]{--a:#6aa8ff;--b:#1f3184}
+[data-game=scratch]{--a:#ffd465;--b:#8f1f31}
 .mg-stage[data-state=win]{border-color:#ffd465;box-shadow:inset 0 0 60px #ffd46540,0 0 26px #ffd46555}
 .mg-stage[data-state=lose]{border-color:#ff5d7355;box-shadow:inset 0 0 50px #ff3d5a26}
 
