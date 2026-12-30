@@ -120,9 +120,11 @@ function openGame(id) {
   $("#game-body").scrollTop = 0;
   renderGame();
   noteGameOpened(id);
+  if (typeof juiceOpen === "function") juiceOpen();
 }
 
 function closeGame() {
+  if (typeof juiceClose === "function" && !$("#game").hidden) juiceClose();
   cancelRouletteAnimation();
   stopCrash();
   clearInterval(S.dice.timer);

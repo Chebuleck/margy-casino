@@ -353,3 +353,20 @@ test("every one-shot game has colours, or its play button is invisible", () => {
   const ids = vm.runInNewContext(read("js/games-modern.js").match(/const MODERN_GAMES = \[[^\]]*\]/)[0] + ";MODERN_GAMES", {});
   for (const id of ids) assert.match(read("clover.css"), new RegExp(`\\[data-game=${id}\\]\\{--a:`), id);
 });
+
+test("a win is celebrated once, when its banner appears", () => {
+  let banners = [];
+  const ctx = vm.createContext({queueMicrotask(){}, clearTimeout(){}, setTimeout(){},
+    document:{addEventListener(){}, querySelector:()=>null, querySelectorAll:()=>banners},
+    MutationObserver:class{observe(){}}});
+  vm.runInContext(read("js/juice.js")+"\nvar flown=[]; flyChips=(from,count)=>flown.push(count); cloverSay=()=>{};",ctx);
+  const banner = () => ({dataset:{}});
+  banners=[banner()]; ctx.juiceReveal();
+  ctx.juiceRound({bet:20,payout:40}); ctx.juiceReveal();
+  assert.equal(ctx.flown.length,0,"a banner already on screen is not a new result");
+  banners=[banner()]; ctx.juiceReveal(); ctx.juiceReveal();
+  assert.deepEqual([...ctx.flown],[10]);
+  ctx.juiceRound({bet:20,payout:100}); banners=[banner()]; ctx.juiceReveal();
+  ctx.juiceRound({bet:20,payout:0}); banners=[banner()]; ctx.juiceReveal();
+  assert.deepEqual([...ctx.flown],[10,24]);
+});
