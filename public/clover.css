@@ -619,3 +619,15 @@ body.compact #tab-games .hero-card{padding:10px 14px}
 .game-dock .bj-actions #bj-double{grid-column:1/-1}
 /* a toast must not cover the bet and the main button */
 body:has(#game:not([hidden])) .toast{bottom:calc(190px + env(safe-area-inset-bottom))}
+
+/* juice.js */
+.game-screen.from-card{animation:none}
+.game-ghost{position:fixed;inset:0;z-index:40;max-width:480px;margin:0 auto;background:var(--surface);pointer-events:none}
+@media(min-width:760px){.game-ghost{max-width:960px}}
+.fly-chip{position:fixed;z-index:60;width:22px;height:22px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,#fff2c4 0 30%,#ffc53d 32% 62%,#b7791f 64%);border:2px dashed #fff8;box-shadow:0 2px 8px #0006}
+.clover-say{position:absolute;right:8px;bottom:170px;z-index:8;display:flex;align-items:flex-end;gap:2px;pointer-events:none;animation:cloverIn 2.4s cubic-bezier(.3,1.3,.5,1) both}
+.clover-say .mascot{width:62px;height:64px}
+.clover-say span{margin-bottom:34px;padding:8px 12px;border-radius:14px 14px 2px 14px;background:#f6f0dc;color:#14281f;font-weight:700;font-size:13px;box-shadow:0 6px 18px #0005}
+@keyframes cloverIn{0%{opacity:0;transform:translateY(46px) scale(.7)}12%,85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(30px)}}
+:root[data-motion=off] .clover-say{animation:none}
+@media(prefers-reduced-motion:reduce){.clover-say{animation:none}}

@@ -394,6 +394,7 @@ function apply(data) {
   const settledRound = data.round;
   if (settledRound && settledRound.settledAt && settledRound.id !== S.lastSettledId) {
     S.lastSettledId = settledRound.id;
+    if (typeof juiceRound === "function") juiceRound(settledRound);
     const payout = Number(settledRound.payout || 0);
     const bet = Number(settledRound.bet || 0);
     if (payout > bet) { sfx(settledRound.game === "crash" || settledRound.game === "mines" ? "cashout" : "win"); buzz([40, 60, 40]); }
