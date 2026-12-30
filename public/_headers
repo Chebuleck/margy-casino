@@ -17,14 +17,15 @@
 /md-bundle.js
   Cache-Control: public, max-age=31536000, immutable
 
+# Styles are revalidated: a phone that got an old file mid-deploy must not keep it.
 /style.css
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=0, must-revalidate
 
 /themes.css
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=0, must-revalidate
 
 /fonts/*
   Cache-Control: public, max-age=2592000
 
 /clover.css
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=0, must-revalidate

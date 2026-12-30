@@ -620,7 +620,7 @@ body.compact #tab-games .hero-card{padding:10px 14px}
 /* a toast must not cover the bet and the main button */
 body:has(#game:not([hidden])) .toast{bottom:calc(190px + env(safe-area-inset-bottom))}
 
-/* juice.js */
+/* juice.js: flying chips, card transition, mascot */
 .game-screen.from-card{animation:none}
 .game-ghost{position:fixed;inset:0;z-index:40;max-width:480px;margin:0 auto;background:var(--surface);pointer-events:none}
 @media(min-width:760px){.game-ghost{max-width:960px}}
