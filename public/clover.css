@@ -630,3 +630,4 @@ body:has(#game:not([hidden])) .toast{bottom:calc(190px + env(safe-area-inset-bot
 .clover-say span{margin-bottom:34px;padding:8px 12px;border-radius:14px 14px 2px 14px;background:#f6f0dc;color:#14281f;font-weight:700;font-size:13px;box-shadow:0 6px 18px #0005}
 @keyframes cloverIn{0%{opacity:0;transform:translateY(46px) scale(.7)}12%,85%{opacity:1;transform:none}100%{opacity:0;transform:translateY(30px)}}
 :root[data-motion=off] .clover-say{animation:none}
+@media(prefers-reduced-motion:reduce){.clover-say{animation:none}}
