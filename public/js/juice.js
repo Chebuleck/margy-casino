@@ -71,6 +71,8 @@ function cloverSay(mood, text) {
   const dock = game.querySelector(".game-dock");
   if (dock) box.style.bottom = `${innerHeight - dock.getBoundingClientRect().top - 6}px`;
   game.append(box);
+  // Without its styles the mascot would fill the screen, so better show nothing.
+  if (getComputedStyle(box).position !== "absolute") return box.remove();
   juice.timer = setTimeout(cloverHush, 2400);
 }
 
